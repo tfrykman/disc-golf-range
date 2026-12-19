@@ -9,11 +9,11 @@ npm install
 npm run dev
 ```
 
-RHBH throw: press on the range, drag right to reach back, then sweep left and release. The dotted guide hides as soon as the throw starts.
+RHBH throw: hover the glowing yellow center marker to arm, reach back to the right, then sweep left across center. No click-and-hold on desktop. On touch, drag from the marker. The dashed guide hides once the throw starts; the reachback bar tracks the cursor's X position.
 
-- Height at the top of the reachback sets hyzer or anhyzer.
-- Release height sets nose angle.
+- Reach back above the line for hyzer, below the line for anhyzer.
+- Cross center above the line for nose up, below the line for nose down.
 - Pull-through timing has a sweet spot.
-- Tap or press Space during the pull-through to tighten grip and spin.
+- Click, tap, or press Space during the pull-through to set grip and spin.
 
 A/D or arrow keys aim. Q/E change discs. R or Space after the shot resets to the tee.

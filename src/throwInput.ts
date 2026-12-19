@@ -19,6 +19,7 @@ export type ThrowResult = {
 }
 
 type Phase = 'idle' | 'reach' | 'pull'
+export type ThrowSource = 'mouse' | 'touch'
 
 const FULL_REACH_FRAC = 0.26
 
@@ -35,12 +36,13 @@ export class ThrowInput {
   private pointerId: number | null = null
   private lastX = 0
   private lastY = 0
+  source: ThrowSource | null = null
 
   get active(): boolean {
     return this.phase !== 'idle'
   }
 
-  begin(x: number, y: number, guideY: number, pointerId: number, now: number): void {
+  begin(x: number, y: number, guideY: number, pointerId: number, now: number, source: ThrowSource = 'touch'): void {
     this.phase = 'reach'
     this.guideY = guideY
     this.reach = 0
@@ -53,6 +55,7 @@ export class ThrowInput {
     this.pointerId = pointerId
     this.lastX = x
     this.lastY = y
+    this.source = source
   }
 
   move(x: number, y: number, now: number, width: number): void {
@@ -92,6 +95,7 @@ export class ThrowInput {
     this.samples = []
     this.reach = 0
     this.taps = 0
+    this.source = null
   }
 
   release(disc: Disc, now: number, width: number): ThrowResult | null {
@@ -112,8 +116,8 @@ export class ThrowInput {
     const pullFill = clamp(pullDx / (fullReach * 1.15), 0.35, 1)
     const power = clamp(this.reach * timingMul * (0.55 + pullFill * 0.45), 0.18, 1)
 
-    const hyzerDeg = clamp((this.peakY - this.guideY) * 0.16, -36, 36)
-    const noseDeg = clamp((this.guideY - this.lastY) * 0.14, -16, 18)
+    const hyzerDeg = hyzerFromHeight(this.peakY, this.guideY)
+    const noseDeg = noseFromHeight(this.lastY, this.guideY)
     const grip = gripFromTaps(this.taps)
     const maxMph = 47 + disc.speed * 1.65
     const minMph = 34 + disc.speed * 0.85
@@ -136,12 +140,64 @@ export class ThrowInput {
     }
     this.phase = 'idle'
     this.pointerId = null
+    this.source = null
     return result
   }
 
   get pointer(): number | null {
     return this.pointerId
   }
+
+  get cursor(): { x: number; y: number } {
+    return { x: this.lastX, y: this.lastY }
+  }
+
+  liveHyzerDeg(): number {
+    if (this.phase === 'idle') return 0
+    const y = this.phase === 'reach' ? this.lastY : this.peakY
+    return hyzerFromHeight(y, this.guideY)
+  }
+
+  liveNoseDeg(): number {
+    if (this.phase !== 'pull') return 0
+    return noseFromHeight(this.lastY, this.guideY)
+  }
+
+  crossedReleaseLine(): boolean {
+    return this.phase === 'pull' && this.lastX <= this.startX && this.peakX - this.startX >= 36 && this.reach >= 0.12
+  }
+
+  shouldAbortMouse(): boolean {
+    return this.source === 'mouse' && this.lastX < this.startX - 18 && this.peakX - this.startX < 36
+  }
+
+  barFillPx(trackWidth: number, width: number): number {
+    const fullReach = Math.max(140, width * FULL_REACH_FRAC)
+    const dx = Math.max(0, this.lastX - this.startX)
+    return Math.max(0, Math.min(trackWidth, (dx / fullReach) * trackWidth))
+  }
+}
+
+/** Cursor above the guide (smaller Y) is hyzer; below is anhyzer. */
+export function hyzerFromHeight(y: number, guideY: number): number {
+  return clamp((guideY - y) * 0.16, -36, 36)
+}
+
+/** Cursor above the guide is nose up; below is nose down. */
+export function noseFromHeight(y: number, guideY: number): number {
+  return clamp((guideY - y) * 0.14, -16, 18)
+}
+
+export function hyzerLabel(deg: number): string {
+  if (Math.abs(deg) < 1.5) return 'Flat'
+  const amount = Math.abs(deg).toFixed(0)
+  return deg > 0 ? `${amount}° Hyzer` : `${amount}° Anhyzer`
+}
+
+export function noseLabel(deg: number): string {
+  if (Math.abs(deg) < 1.5) return 'Flat'
+  const amount = Math.abs(deg).toFixed(0)
+  return deg > 0 ? `${amount}° Up` : `${amount}° Down`
 }
 
 function clamp(value: number, min: number, max: number): number {

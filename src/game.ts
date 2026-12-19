@@ -28,6 +28,7 @@ export function startGame(): void {
   let trail: Array<{ x: number; z: number }> = []
   let last = performance.now()
   const keys = new Set<string>()
+  const centerX = () => window.innerWidth * 0.5
 
   hud.setDisc(disc)
   hud.setWind(wind)
@@ -50,7 +51,8 @@ export function startGame(): void {
     world.setAim(aimDeg)
     world.placeTeeCamera()
     world.disc.position.set(0.6, 0.22, 1.4)
-    world.disc.rotation.set(0, 0, 0)
+    world.previewPose(0, 0, 0)
+    hud.setSwingArmed(false)
     hud.setGuideVisible(true)
     if (lastRelease) hud.showTrace(lastRelease.samples, lastRelease.guideY)
     else hud.hideTrace()
@@ -75,6 +77,7 @@ export function startGame(): void {
     flightT = 0
     liveApex = 0
     trail = []
+    hud.setSwingArmed(false)
     hud.setGuideVisible(false)
     hud.hideTrace()
     hud.setPower(0, false, 0)
@@ -155,33 +158,101 @@ export function startGame(): void {
     hud.setWind(wind)
   })
 
-  canvas.addEventListener('pointerdown', (event) => {
-    if (mode !== 'tee' || input.active) return
-    if (event.button !== 0 && event.pointerType === 'mouse') return
-    canvas.setPointerCapture(event.pointerId)
-    input.begin(event.clientX, event.clientY, guideY(), event.pointerId, performance.now())
-    hud.setGuideVisible(false)
+  const bagOpen = () => Boolean(hudRoot.querySelector('#bag')?.classList.contains('open'))
+  const helpOpen = () => Boolean(hudRoot.querySelector('#help'))
+  const uiBlocksSwing = (target: EventTarget | null) => {
+    if (bagOpen() || helpOpen()) return true
+    const el = target instanceof Element ? target : null
+    if (!el) return false
+    return Boolean(el.closest('button, .card, .bag, .help, .wind-controls, .mobile-bar, .bag-panel, .bag-item'))
+  }
+
+  const startSwing = (y: number, pointerId: number, source: 'mouse' | 'touch') => {
+    input.begin(centerX(), y, guideY(), pointerId, performance.now(), source)
     hud.hideTrace()
+    hud.setGuideVisible(true)
+    hud.setSwingArmed(true)
+    hud.setSwingFill(0)
     hud.setPower(0, false, 0)
-  })
+  }
 
-  canvas.addEventListener('pointermove', (event) => {
-    if (!input.active || event.pointerId !== input.pointer) return
-    input.move(event.clientX, event.clientY, performance.now(), window.innerWidth)
+  const syncSwingUi = (x: number, y: number) => {
+    hud.setSwingFill(input.barFillPx(hud.swingTrackWidth(), window.innerWidth))
+    hud.setReticle(x, y, true)
     hud.setPower(input.reach, input.phase === 'pull', input.taps)
-  })
+  }
 
-  const endPointer = (event: PointerEvent) => {
-    if (!input.active || event.pointerId !== input.pointer) return
+  const finishSwing = () => {
     const shot = input.release(disc, performance.now(), window.innerWidth)
+    hud.setSwingArmed(false)
     if (shot) launch(shot)
     else {
       hud.setGuideVisible(mode === 'tee')
       hud.setPower(0, false, 0)
     }
   }
+
+  const cancelSwing = () => {
+    input.cancel()
+    hud.setSwingArmed(false)
+    hud.setGuideVisible(mode === 'tee')
+    hud.setPower(0, false, 0)
+  }
+
+  const armFromPointer = (event: PointerEvent) => {
+    if (mode !== 'tee' || input.active) return false
+    if (uiBlocksSwing(event.target) && event.target !== document.querySelector('#swing-marker')) return false
+    if (helpOpen() || bagOpen()) return false
+    if (!hud.overSwingMarker(event.clientX, event.clientY)) return false
+    const source = event.pointerType === 'mouse' ? 'mouse' : 'touch'
+    startSwing(event.clientY, source === 'mouse' ? -1 : event.pointerId, source)
+    if (source === 'touch') canvas.setPointerCapture(event.pointerId)
+    syncSwingUi(event.clientX, event.clientY)
+    return true
+  }
+
+  canvas.addEventListener('pointerdown', (event) => {
+    if (mode !== 'tee') return
+    if (event.pointerType === 'mouse') {
+      if (input.phase === 'pull' && input.source === 'mouse' && !uiBlocksSwing(event.target)) input.addGripTap()
+      return
+    }
+    if (input.active) return
+    armFromPointer(event)
+  })
+
+  document.querySelector('#swing-marker')!.addEventListener('pointerdown', (event) => {
+    const pointer = event as PointerEvent
+    if (pointer.pointerType === 'mouse') return
+    armFromPointer(pointer)
+  })
+
+  const trackPointer = (event: PointerEvent) => {
+    if (mode !== 'tee') return
+    if (!input.active) {
+      if (event.pointerType === 'mouse') armFromPointer(event)
+      return
+    }
+    if (event.pointerType !== 'mouse' && event.pointerId !== input.pointer) return
+    if (event.pointerType === 'mouse' && input.source !== 'mouse') return
+    input.move(event.clientX, event.clientY, performance.now(), window.innerWidth)
+    syncSwingUi(event.clientX, event.clientY)
+    if (input.crossedReleaseLine()) finishSwing()
+    else if (input.shouldAbortMouse()) cancelSwing()
+  }
+
+  window.addEventListener('pointermove', trackPointer)
+
+  const endPointer = (event: PointerEvent) => {
+    if (event.pointerType === 'mouse') return
+    if (!input.active || event.pointerId !== input.pointer) return
+    if (input.crossedReleaseLine()) finishSwing()
+    else cancelSwing()
+  }
   canvas.addEventListener('pointerup', endPointer)
   canvas.addEventListener('pointercancel', endPointer)
+  window.addEventListener('pointerup', endPointer)
+  window.addEventListener('pointercancel', endPointer)
 
   window.addEventListener('keydown', (event) => {
     if (event.repeat && event.code !== 'KeyA' && event.code !== 'KeyD') return
@@ -201,12 +272,16 @@ export function startGame(): void {
   })
   window.addEventListener('keyup', (event) => keys.delete(event.code))
 
-  // Extra taps during the pull-through tighten the grip. The opening press is ignored.
+  // Extra taps during the pull-through tighten the grip. Touch can use a second finger.
   canvas.addEventListener('pointerdown', (event) => {
+    if (event.pointerType === 'mouse') return
     if (input.phase === 'pull' && event.pointerId !== input.pointer) input.addGripTap()
   })
 
-  window.addEventListener('resize', () => world.resize())
+  window.addEventListener('resize', () => {
+    world.resize()
+    if (input.active) hud.setSwingFill(input.barFillPx(hud.swingTrackWidth(), window.innerWidth))
+  })
 
   const tick = (now: number) => {
     const dt = Math.min(0.05, (now - last) / 1000)
@@ -220,7 +295,8 @@ export function startGame(): void {
       world.setAim(aimDeg)
       world.placeTeeCamera()
       spin += dt * 0.6
-      world.disc.rotation.y = spin
+      if (input.active) world.previewPose(input.liveHyzerDeg(), input.liveNoseDeg(), spin)
+      else world.previewPose(0, 0, spin)
       hud.drawMap(aimDeg, trail, landings)
     }
 

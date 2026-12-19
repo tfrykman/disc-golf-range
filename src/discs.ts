@@ -19,7 +19,7 @@ export type Disc = {
 export const DISCS: Disc[] = [
   {
     id: 'aviator',
-    brand: 'Innowa',
+    brand: 'Innovate',
     mold: 'Aviator',
     class: 'Putter',
     speed: 2,
@@ -34,7 +34,7 @@ export const DISCS: Disc[] = [
   },
   {
     id: 'jury',
-    brand: 'Dynamite Discs',
+    brand: 'Dramatic Discs',
     mold: 'Jury',
     class: 'Putter',
     speed: 2,
@@ -48,7 +48,7 @@ export const DISCS: Disc[] = [
   },
   {
     id: 'bzzzz',
-    brand: 'Discrapt',
+    brand: 'Discshaft',
     mold: 'Bzzzz',
     class: 'Midrange',
     speed: 5,
@@ -63,7 +63,7 @@ export const DISCS: Disc[] = [
   },
   {
     id: 'grouper',
-    brand: 'Innowa',
+    brand: 'Innovate',
     mold: 'Grouper',
     class: 'Midrange',
     speed: 4,
@@ -77,7 +77,7 @@ export const DISCS: Disc[] = [
   },
   {
     id: 'drone-ish',
-    brand: 'Discrapt',
+    brand: 'Discshaft',
     mold: 'Drone-ish',
     class: 'Midrange',
     speed: 5,
@@ -91,7 +91,7 @@ export const DISCS: Disc[] = [
   },
   {
     id: 'cheetah-cat',
-    brand: 'Innowa',
+    brand: 'Innovate',
     mold: 'Cheetah-Cat',
     class: 'Fairway',
     speed: 6,
@@ -106,7 +106,7 @@ export const DISCS: Disc[] = [
   },
   {
     id: 'eagle-ish',
-    brand: 'Innowa',
+    brand: 'Innovate',
     mold: 'Eagle-ish',
     class: 'Fairway',
     speed: 7,
@@ -120,7 +120,7 @@ export const DISCS: Disc[] = [
   },
   {
     id: 'fireduck',
-    brand: 'Innowa',
+    brand: 'Innovate',
     mold: 'Fireduck',
     class: 'Fairway',
     speed: 9,
@@ -134,7 +134,7 @@ export const DISCS: Disc[] = [
   },
   {
     id: 'jailbreak',
-    brand: 'Dynamite Discs',
+    brand: 'Dramatic Discs',
     mold: 'Jailbreak',
     class: 'Distance',
     speed: 9,
@@ -148,7 +148,7 @@ export const DISCS: Disc[] = [
   },
   {
     id: 'mamba-lite',
-    brand: 'Innowa',
+    brand: 'Innovate',
     mold: 'Mamba-Lite',
     class: 'Distance',
     speed: 11,
@@ -162,7 +162,7 @@ export const DISCS: Disc[] = [
   },
   {
     id: 'ruiner',
-    brand: 'Innowa',
+    brand: 'Innovate',
     mold: 'Ruiner',
     class: 'Distance',
     speed: 12,
@@ -176,7 +176,7 @@ export const DISCS: Disc[] = [
   },
   {
     id: 'nuke-em',
-    brand: 'Discrapt',
+    brand: 'Discshaft',
     mold: 'Nuke-Em',
     class: 'Distance',
     speed: 13,

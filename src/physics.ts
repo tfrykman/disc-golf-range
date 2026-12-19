@@ -183,7 +183,8 @@ export function simulateFlight(disc: Disc, release: Release, wind: Wind): Flight
 
       const high = clamp((ratio - 0.68) / 0.42, 0, 1.45)
       const low = clamp((0.96 - ratio) / 0.5, 0, 1.45)
-      let targetBank = release.hyzerDeg * Math.exp(-t * 0.42)
+      const hold = Math.abs(release.hyzerDeg) >= 8 ? 0.18 : 0.42
+      let targetBank = release.hyzerDeg * Math.exp(-t * hold)
       targetBank += disc.turn * 10.5 * high * lightFactor
       targetBank += disc.fade * 6.4 * low
       if (release.noseDeg >= 8) targetBank += disc.fade * 2.2 * low + 3
@@ -224,7 +225,9 @@ export function simulateFlight(disc: Disc, release: Release, wind: Wind): Flight
       const bankRad = (bank * Math.PI) / 180
       const heading = Math.atan2(vx, vz)
       // Hyzer (positive bank) tilts lift to the left for RHBH.
-      const lateral = Math.sin(bankRad) * liftAcc * 0.34
+      // Anhyzer (negative bank) carves right; keep the lateral bite strong enough
+      // that a clear anhyzer on a neutral mid unmistakably finishes right.
+      const lateral = Math.sin(bankRad) * liftAcc * 0.5
       const liftX = -Math.cos(heading) * lateral
       const liftY = Math.cos(bankRad) * liftAcc
       const liftZ = Math.sin(heading) * lateral

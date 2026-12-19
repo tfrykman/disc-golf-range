@@ -1,7 +1,7 @@
 import { DISCS, flightLabel, type Disc } from './discs.ts'
 import { windLabel, type FlightResult, type Wind } from './physics.ts'
 import type { ThrowResult } from './throwInput.ts'
-import { powerZone } from './throwInput.ts'
+import { hyzerLabel, noseLabel, powerZone } from './throwInput.ts'
 
 export type HudShot = {
   carryFt: number
@@ -19,6 +19,11 @@ export type Hud = {
   setAim: (aimDeg: number) => void
   setPower: (reach: number, pulling: boolean, taps: number) => void
   setGuideVisible: (visible: boolean) => void
+  setSwingArmed: (armed: boolean) => void
+  setSwingFill: (fillPx: number) => void
+  setReticle: (x: number, y: number, visible: boolean) => void
+  swingTrackWidth: () => number
+  overSwingMarker: (x: number, y: number) => boolean
   setFlight: (shot: HudShot) => void
   setTelemetry: (result: FlightResult, release: ThrowResult) => void
   drawMap: (aimDeg: number, trail: Array<{ x: number; z: number }>, landings: Array<{ x: number; z: number }>) => void
@@ -65,7 +70,7 @@ export function createHud(root: HTMLElement): Hud {
       <div class="caption"><span>REACHBACK / POWER</span><span id="power-readout">0%</span></div>
       <div class="bar"><span id="power-fill"></span></div>
     </div>
-    <div class="hints">Drag right to reach back, then sweep left and release. A/D aim · Q/E discs · Space grip or reset · R reset</div>
+    <div class="hints">Hover the yellow marker, reach back right, then sweep left across center. Click on the pull for grip. A/D aim · Q/E discs · R reset</div>
     <div class="mobile-bar">
       <button type="button" data-aim="-1">Aim L</button>
       <button type="button" data-aim="1">Aim R</button>
@@ -73,11 +78,11 @@ export function createHud(root: HTMLElement): Hud {
     </div>
     <div class="card help" id="help">
       <h2>Throw the line</h2>
-      <p>RHBH: press, drag right to reach back, then pull through left and release. The dotted line hides as soon as you start.</p>
+      <p>RHBH: hover the glowing yellow marker to arm, reach back to the right, then sweep left across center. Touch the marker and drag. The dashed guide hides once the throw starts.</p>
       <ul>
-        <li>Top of the reachback sets hyzer or anhyzer.</li>
-        <li>Release height sets nose angle.</li>
-        <li>Pull-through timing has a sweet spot. Tap or press Space on the pull for grip and spin.</li>
+        <li>Reach back above the line for hyzer, below the line for anhyzer.</li>
+        <li>Cross center above the line for nose up, below the line for nose down.</li>
+        <li>Pull-through timing has a sweet spot. Click, tap, or press Space on the pull for grip and spin.</li>
       </ul>
       <button type="button" id="help-close">Step up to the tee</button>
     </div>
@@ -90,6 +95,10 @@ export function createHud(root: HTMLElement): Hud {
   `
 
   const guide = document.querySelector<HTMLElement>('#guide')!
+  const marker = document.querySelector<HTMLElement>('#swing-marker')!
+  const track = document.querySelector<HTMLElement>('#reach-track')!
+  const fill = document.querySelector<HTMLElement>('#reach-fill')!
+  const reticle = document.querySelector<HTMLElement>('#disc-reticle')!
   const trace = document.querySelector<SVGSVGElement>('#trace')!
   const map = root.querySelector<HTMLCanvasElement>('#minimap')!
   const mapCtx = map.getContext('2d')!
@@ -183,8 +192,8 @@ export function createHud(root: HTMLElement): Hud {
       ['Apex', `${result.apexFt.toFixed(0)} ft`],
       ['Speed', `${release.speedMph.toFixed(0)} mph`],
       ['Spin', `${release.spinRpm.toFixed(0)} rpm`],
-      ['Hyzer', `${release.hyzerDeg.toFixed(0)}°`],
-      ['Nose', `${release.noseDeg.toFixed(0)}°`],
+      ['Hyzer', hyzerLabel(release.hyzerDeg)],
+      ['Nose', noseLabel(release.noseDeg)],
       ['Timing', release.timing],
       ['Grip', release.grip],
       ['Offline', offlineLabel],
@@ -277,7 +286,37 @@ export function createHud(root: HTMLElement): Hud {
     setWind,
     setAim: () => {},
     setPower,
-    setGuideVisible: (visible) => guide.classList.toggle('hidden', !visible),
+    setGuideVisible: (visible) => {
+      guide.classList.toggle('hidden', !visible)
+      if (!visible) {
+        guide.classList.remove('armed')
+        document.body.classList.remove('swing-armed')
+        reticle.style.display = 'none'
+      }
+    },
+    setSwingArmed: (armed) => {
+      guide.classList.toggle('armed', armed)
+      document.body.classList.toggle('swing-armed', armed)
+      if (!armed) {
+        fill.style.width = '0px'
+        reticle.style.display = 'none'
+      }
+    },
+    setSwingFill: (fillPx) => {
+      fill.style.width = `${Math.max(0, fillPx)}px`
+    },
+    setReticle: (x, y, visible) => {
+      reticle.style.display = visible ? 'block' : 'none'
+      reticle.style.left = `${x}px`
+      reticle.style.top = `${y}px`
+    },
+    swingTrackWidth: () => track.getBoundingClientRect().width || Math.min(window.innerWidth * 0.34, 420),
+    overSwingMarker: (x, y) => {
+      const box = marker.getBoundingClientRect()
+      const cx = box.left + box.width / 2
+      const cy = box.top + box.height / 2
+      return Math.hypot(x - cx, y - cy) <= Math.max(22, box.width * 0.85)
+    },
     setFlight,
     setTelemetry,
     drawMap,

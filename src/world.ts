@@ -16,6 +16,7 @@ export type World = {
   cutToFlightCamera: (sample: FlightSample) => void
   followFlight: (sample: FlightSample, dt: number) => void
   updateDisc: (sample: FlightSample, spin: number) => void
+  previewPose: (hyzerDeg: number, noseDeg: number, spin: number) => void
   setTracer: (points: THREE.Vector3[]) => void
   clearTracer: () => void
   dropPin: (x: number, z: number) => void
@@ -110,12 +111,12 @@ export function createWorld(canvas: HTMLCanvasElement): World {
   }
 
   const cutToFlightCamera = (sample: FlightSample) => {
-    camera.position.set(sample.x + 11, Math.max(9, sample.y + 8), sample.z - 18)
+    camera.position.set(sample.x + 3.2, Math.max(9, sample.y + 8), sample.z - 18)
     camera.lookAt(sample.x, sample.y + 0.6, sample.z + 16)
   }
 
   const followFlight = (sample: FlightSample, dt: number) => {
-    flightPos.set(sample.x + 10, Math.max(8.5, sample.y + 7.5), sample.z - 18)
+    flightPos.set(sample.x + 2.6, Math.max(8.5, sample.y + 7.5), sample.z - 18)
     flightLook.set(sample.x, sample.y + 0.4, sample.z + 18)
     const k = 1 - Math.exp(-dt * 5.2)
     camera.position.lerp(flightPos, k)
@@ -126,11 +127,13 @@ export function createWorld(canvas: HTMLCanvasElement): World {
     disc.visible = true
     disc.position.set(sample.x, Math.max(0.18, sample.y), sample.z)
     const heading = Math.atan2(sample.x, Math.max(0.001, sample.z))
-    disc.rotation.set(0, 0, 0)
-    disc.rotateY(heading)
-    disc.rotateZ((-sample.bank * Math.PI) / 180)
-    disc.rotateX((sample.nose * Math.PI) / 180)
-    disc.rotateY(spin)
+    applyDiscOrientation(disc, sample.bank, sample.nose, heading, spin)
+  }
+
+  const previewPose = (hyzerDeg: number, noseDeg: number, spin: number) => {
+    disc.visible = true
+    disc.position.set(0.6, 0.22, 1.4)
+    applyDiscOrientation(disc, hyzerDeg, noseDeg, aimRad(), spin)
   }
 
   const setTracer = (points: THREE.Vector3[]) => {
@@ -186,6 +189,7 @@ export function createWorld(canvas: HTMLCanvasElement): World {
     cutToFlightCamera,
     followFlight,
     updateDisc,
+    previewPose,
     setTracer,
     clearTracer,
     dropPin,
@@ -453,6 +457,23 @@ function makeHills(): THREE.Group {
     group.add(hill)
   }
   return group
+}
+
+/** Tee camera looks down +Z. +X is the RHBH right/away edge. */
+export function applyDiscOrientation(
+  disc: THREE.Object3D,
+  bank: number,
+  nose: number,
+  heading: number,
+  spin: number,
+): void {
+  disc.rotation.set(0, 0, 0)
+  disc.rotateY(heading)
+  // Positive bank is hyzer: right/away (+X) edge drops.
+  disc.rotateZ((-bank * Math.PI) / 180)
+  // Positive nose is nose-up: front/downrange (+Z) edge rises.
+  disc.rotateX((-nose * Math.PI) / 180)
+  disc.rotateY(spin)
 }
 
 function makeDiscMesh(): THREE.Group {
