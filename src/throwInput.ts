@@ -21,7 +21,7 @@ export type ThrowResult = {
 type Phase = 'idle' | 'reach' | 'pull'
 export type ThrowSource = 'mouse' | 'touch'
 
-const FULL_REACH_FRAC = 0.26
+export const HYZER_SENSITIVITY = 0.48
 
 export class ThrowInput {
   phase: Phase = 'idle'
@@ -37,14 +37,16 @@ export class ThrowInput {
   private lastX = 0
   private lastY = 0
   source: ThrowSource | null = null
+  barWidth = 0
 
   get active(): boolean {
     return this.phase !== 'idle'
   }
 
-  begin(x: number, y: number, guideY: number, pointerId: number, now: number, source: ThrowSource = 'touch'): void {
+  begin(x: number, y: number, guideY: number, pointerId: number, now: number, source: ThrowSource = 'touch', barWidth = 0): void {
     this.phase = 'reach'
     this.guideY = guideY
+    this.barWidth = barWidth
     this.reach = 0
     this.taps = 0
     this.samples = [{ x, y, t: now }]
@@ -64,7 +66,7 @@ export class ThrowInput {
     this.lastY = y
     this.samples.push({ x, y, t: now })
 
-    const fullReach = Math.max(140, width * FULL_REACH_FRAC)
+    const fullReach = Math.max(160, this.barWidth || width * 0.72)
     if (this.phase === 'reach') {
       if (x >= this.peakX) {
         this.peakX = x
@@ -72,11 +74,10 @@ export class ThrowInput {
         this.peakT = now
       }
       this.reach = clamp((this.peakX - this.startX) / fullReach, 0, 1.15)
-      if (this.peakX - x > 18 && this.peakX - this.startX > 28) {
+      if (this.peakX - x > 18 && this.peakX - this.startX > 36) {
         this.phase = 'pull'
       }
     } else if (x > this.peakX + 6) {
-      // A late reachback correction still counts if the player drifts right again.
       this.peakX = x
       this.peakY = y
       this.peakT = now
@@ -112,8 +113,8 @@ export class ThrowInput {
     const pullDuration = Math.max(0.05, (now - this.peakT) / 1000)
     const timing = timingLabel(pullDuration)
     const timingMul = timingEfficiency(pullDuration)
-    const fullReach = Math.max(140, width * FULL_REACH_FRAC)
-    const pullFill = clamp(pullDx / (fullReach * 1.15), 0.35, 1)
+    const fullReach = Math.max(160, this.barWidth || width * 0.72)
+    const pullFill = clamp(pullDx / fullReach, 0.35, 1)
     const power = clamp(this.reach * timingMul * (0.55 + pullFill * 0.45), 0.18, 1)
 
     const hyzerDeg = hyzerFromHeight(this.peakY, this.guideY)
@@ -164,15 +165,15 @@ export class ThrowInput {
   }
 
   crossedReleaseLine(): boolean {
-    return this.phase === 'pull' && this.lastX <= this.startX && this.peakX - this.startX >= 36 && this.reach >= 0.12
+    return this.phase === 'pull' && this.lastX <= this.startX + 8 && this.peakX - this.startX >= 48 && this.reach >= 0.18
   }
 
   shouldAbortMouse(): boolean {
-    return this.source === 'mouse' && this.lastX < this.startX - 18 && this.peakX - this.startX < 36
+    return this.source === 'mouse' && this.lastX < this.startX - 18 && this.peakX - this.startX < 48
   }
 
-  barFillPx(trackWidth: number, width: number): number {
-    const fullReach = Math.max(140, width * FULL_REACH_FRAC)
+  barFillPx(trackWidth: number): number {
+    const fullReach = Math.max(160, this.barWidth || trackWidth)
     const dx = Math.max(0, this.lastX - this.startX)
     return Math.max(0, Math.min(trackWidth, (dx / fullReach) * trackWidth))
   }
@@ -180,7 +181,7 @@ export class ThrowInput {
 
 /** Cursor above the guide (smaller Y) is hyzer; below is anhyzer. */
 export function hyzerFromHeight(y: number, guideY: number): number {
-  return clamp((guideY - y) * 0.16, -36, 36)
+  return clamp((guideY - y) * HYZER_SENSITIVITY, -36, 36)
 }
 
 /** Cursor above the guide is nose up; below is nose down. */

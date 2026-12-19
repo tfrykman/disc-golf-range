@@ -2,6 +2,9 @@ import * as THREE from 'three'
 import type { Disc } from './discs.ts'
 import type { FlightSample } from './physics.ts'
 
+export const TRACER_RADIUS = 0.055
+export const TRACER_OPACITY = 0.5
+
 export type World = {
   renderer: THREE.WebGLRenderer
   scene: THREE.Scene
@@ -37,6 +40,9 @@ export function createWorld(canvas: HTMLCanvasElement): World {
   scene.fog = new THREE.Fog('#c9d7c4', 280, 980)
 
   const camera = new THREE.PerspectiveCamera(58, 1, 0.2, 2400)
+  // Looking downrange (+Z), a normal camera puts +X on the left. Mirror X so
+  // physics/minimap right (+X, anhyzer) appears on the right of the range.
+  camera.scale.x = -1
 
   const hemi = new THREE.HemisphereLight('#f4f7ef', '#6f8f4a', 1.15)
   scene.add(hemi)
@@ -67,13 +73,14 @@ export function createWorld(canvas: HTMLCanvasElement): World {
 
   const tracer = new THREE.Mesh(
     new THREE.BufferGeometry(),
-    new THREE.MeshBasicMaterial({ color: '#ff4d1a' }),
+    new THREE.MeshBasicMaterial({ color: '#ff4d1a', transparent: true, opacity: TRACER_OPACITY, depthWrite: false }),
   )
   tracer.frustumCulled = false
   scene.add(tracer)
 
   const pin = makePin()
   pin.visible = false
+  pin.scale.setScalar(0.2)
   scene.add(pin)
 
   let aimDeg = 0
@@ -140,7 +147,7 @@ export function createWorld(canvas: HTMLCanvasElement): World {
     if (points.length < 2) return
     const curve = new THREE.CatmullRomCurve3(points)
     const tubular = Math.min(240, Math.max(24, points.length * 2))
-    const geometry = new THREE.TubeGeometry(curve, tubular, 0.28, 7, false)
+    const geometry = new THREE.TubeGeometry(curve, tubular, TRACER_RADIUS, 6, false)
     tracer.geometry.dispose()
     tracer.geometry = geometry
     tracer.visible = true

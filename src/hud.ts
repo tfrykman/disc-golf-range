@@ -1,7 +1,7 @@
 import { DISCS, flightLabel, type Disc } from './discs.ts'
 import { windLabel, type FlightResult, type Wind } from './physics.ts'
 import type { ThrowResult } from './throwInput.ts'
-import { hyzerLabel, noseLabel, powerZone } from './throwInput.ts'
+import { hyzerLabel, noseLabel } from './throwInput.ts'
 
 export type HudShot = {
   carryFt: number
@@ -23,7 +23,9 @@ export type Hud = {
   setSwingFill: (fillPx: number) => void
   setReticle: (x: number, y: number, visible: boolean) => void
   swingTrackWidth: () => number
+  swingStartX: () => number
   overSwingMarker: (x: number, y: number) => boolean
+  inThrowBox: (y: number) => boolean
   setFlight: (shot: HudShot) => void
   setTelemetry: (result: FlightResult, release: ThrowResult) => void
   drawMap: (aimDeg: number, trail: Array<{ x: number; z: number }>, landings: Array<{ x: number; z: number }>) => void
@@ -57,20 +59,11 @@ export function createHud(root: HTMLElement): Hud {
       </div>
       <div class="card minimap-wrap"><canvas id="minimap" width="102" height="210"></canvas></div>
     </div>
-    <div class="card flight-pill">
-      <div class="label" id="pill-label">CARRY</div>
-      <div class="value" id="pill-value">0 ft</div>
-      <div class="sub" id="pill-sub">Apex 0 ft</div>
-    </div>
     <div class="card telemetry">
       <h2 id="shape">READY</h2>
       <div class="grid" id="stats"></div>
     </div>
-    <div class="card power">
-      <div class="caption"><span>REACHBACK / POWER</span><span id="power-readout">0%</span></div>
-      <div class="bar"><span id="power-fill"></span></div>
-    </div>
-    <div class="hints">Hover the yellow marker, reach back right, then sweep left across center. Click on the pull for grip. A/D aim · Q/E discs · R reset</div>
+    <div class="hints">Hover the left marker, pull back to the right end, then return to the left to throw. Q/E aim · R reset</div>
     <div class="mobile-bar">
       <button type="button" data-aim="-1">Aim L</button>
       <button type="button" data-aim="1">Aim R</button>
@@ -78,10 +71,10 @@ export function createHud(root: HTMLElement): Hud {
     </div>
     <div class="card help" id="help">
       <h2>Throw the line</h2>
-      <p>RHBH: hover the glowing yellow marker to arm, reach back to the right, then sweep left across center. Touch the marker and drag. The dashed guide hides once the throw starts.</p>
+      <p>RHBH: hover the yellow marker at the left end of the bar, pull back to the right end, then return to the left end to throw. Touch the marker and drag. On phones, drag above the bar to aim.</p>
       <ul>
         <li>Reach back above the line for hyzer, below the line for anhyzer.</li>
-        <li>Cross center above the line for nose up, below the line for nose down.</li>
+        <li>Release at the left end above the line for nose up, below the line for nose down.</li>
         <li>Pull-through timing has a sweet spot. Click, tap, or press Space on the pull for grip and spin.</li>
       </ul>
       <button type="button" id="help-close">Step up to the tee</button>
@@ -165,22 +158,9 @@ export function createHud(root: HTMLElement): Hud {
     arrow.textContent = wind.speedMph < 0.4 ? '·' : '↑'
   }
 
-  const setPower = (reach: number, pulling: boolean, taps: number) => {
-    const pct = Math.round(Math.min(1, reach) * 100)
-    const fill = root.querySelector('#power-fill') as HTMLElement
-    fill.style.width = `${pct}%`
-    const zone = powerZone(reach)
-    fill.style.filter = zone === 'red' ? 'saturate(1.2)' : 'none'
-    root.querySelector('#power-readout')!.textContent = pulling ? `PULL · grip ${taps}` : `${pct}%`
-  }
+  const setPower = (_reach: number, _pulling: boolean, _taps: number) => {}
 
-  const setFlight = (shot: HudShot) => {
-    const label = shot.phase === 'skipping' ? 'SKIPPING' : shot.phase === 'rolling' ? 'ROLLING' : shot.phase === 'total' ? 'TOTAL' : 'CARRY'
-    const value = shot.phase === 'total' || shot.phase === 'rolling' || shot.phase === 'skipping' ? shot.totalFt : shot.carryFt
-    root.querySelector('#pill-label')!.textContent = label
-    root.querySelector('#pill-value')!.textContent = `${Math.round(value)} ft`
-    root.querySelector('#pill-sub')!.textContent = `Apex ${shot.apexFt.toFixed(0)} ft`
-  }
+  const setFlight = (_shot: HudShot) => {}
 
   const setTelemetry = (result: FlightResult, release: ThrowResult) => {
     root.querySelector('#shape')!.textContent = result.shape
@@ -310,13 +290,18 @@ export function createHud(root: HTMLElement): Hud {
       reticle.style.left = `${x}px`
       reticle.style.top = `${y}px`
     },
-    swingTrackWidth: () => track.getBoundingClientRect().width || Math.min(window.innerWidth * 0.34, 420),
+    swingTrackWidth: () => track.getBoundingClientRect().width || window.innerWidth * 0.8,
+    swingStartX: () => {
+      const box = marker.getBoundingClientRect()
+      return box.width ? box.left + box.width / 2 : window.innerWidth * 0.1
+    },
     overSwingMarker: (x, y) => {
       const box = marker.getBoundingClientRect()
       const cx = box.left + box.width / 2
       const cy = box.top + box.height / 2
-      return Math.hypot(x - cx, y - cy) <= Math.max(22, box.width * 0.85)
+      return Math.hypot(x - cx, y - cy) <= Math.max(26, box.width)
     },
+    inThrowBox: (y) => Math.abs(y - window.innerHeight * 0.62) <= 42,
     setFlight,
     setTelemetry,
     drawMap,

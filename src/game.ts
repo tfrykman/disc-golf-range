@@ -1,5 +1,5 @@
 import * as THREE from 'three'
-import { DISCS, discById, type Disc } from './discs.ts'
+import { discById, type Disc } from './discs.ts'
 import { createHud } from './hud.ts'
 import { simulateFlight, type FlightResult, type FlightSample, type Wind } from './physics.ts'
 import { ThrowInput, type ThrowResult } from './throwInput.ts'
@@ -28,7 +28,7 @@ export function startGame(): void {
   let trail: Array<{ x: number; z: number }> = []
   let last = performance.now()
   const keys = new Set<string>()
-  const centerX = () => window.innerWidth * 0.5
+  const swingStartX = () => hud.swingStartX()
 
   hud.setDisc(disc)
   hud.setWind(wind)
@@ -91,7 +91,7 @@ export function startGame(): void {
     mode = 'linger'
     lingerT = 0
     landings = [{ x: result.landed.x, z: result.landed.z }, ...landings].slice(0, 8)
-    world.dropPin(result.landed.x, result.landed.z)
+    world.hidePin()
     hud.setTelemetry(result, release)
     hud.setFlight({
       carryFt: result.carryFt,
@@ -133,12 +133,6 @@ export function startGame(): void {
     world.setDiscLook(disc)
   }
 
-  const cycleDisc = (dir: number) => {
-    const index = DISCS.findIndex((item) => item.id === disc.id)
-    const next = DISCS[(index + dir + DISCS.length) % DISCS.length]
-    selectDisc(next.id)
-  }
-
   hud.onDisc(selectDisc)
   hud.onReset(() => resetToTee())
   hud.onAim((dir) => {
@@ -168,7 +162,7 @@ export function startGame(): void {
   }
 
   const startSwing = (y: number, pointerId: number, source: 'mouse' | 'touch') => {
-    input.begin(centerX(), y, guideY(), pointerId, performance.now(), source)
+    input.begin(swingStartX(), y, guideY(), pointerId, performance.now(), source, hud.swingTrackWidth())
     hud.hideTrace()
     hud.setGuideVisible(true)
     hud.setSwingArmed(true)
@@ -177,7 +171,7 @@ export function startGame(): void {
   }
 
   const syncSwingUi = (x: number, y: number) => {
-    hud.setSwingFill(input.barFillPx(hud.swingTrackWidth(), window.innerWidth))
+    hud.setSwingFill(input.barFillPx(hud.swingTrackWidth()))
     hud.setReticle(x, y, true)
     hud.setPower(input.reach, input.phase === 'pull', input.taps)
   }
@@ -211,13 +205,20 @@ export function startGame(): void {
     return true
   }
 
+  let aimDrag: { pointerId: number; lastX: number } | null = null
+
   canvas.addEventListener('pointerdown', (event) => {
     if (mode !== 'tee') return
     if (event.pointerType === 'mouse') {
       if (input.phase === 'pull' && input.source === 'mouse' && !uiBlocksSwing(event.target)) input.addGripTap()
       return
     }
-    if (input.active) return
+    if (input.active || aimDrag) return
+    if (!hud.inThrowBox(event.clientY) && !uiBlocksSwing(event.target)) {
+      aimDrag = { pointerId: event.pointerId, lastX: event.clientX }
+      canvas.setPointerCapture(event.pointerId)
+      return
+    }
     armFromPointer(event)
   })
 
@@ -229,6 +230,14 @@ export function startGame(): void {
 
   const trackPointer = (event: PointerEvent) => {
     if (mode !== 'tee') return
+    if (aimDrag && event.pointerId === aimDrag.pointerId) {
+      const dx = event.clientX - aimDrag.lastX
+      aimDrag.lastX = event.clientX
+      aimDeg = clamp(aimDeg + dx * 0.08, -28, 28)
+      world.setAim(aimDeg)
+      world.placeTeeCamera()
+      return
+    }
     if (!input.active) {
       if (event.pointerType === 'mouse') armFromPointer(event)
       return
@@ -244,6 +253,10 @@ export function startGame(): void {
   window.addEventListener('pointermove', trackPointer)
 
   const endPointer = (event: PointerEvent) => {
+    if (aimDrag && event.pointerId === aimDrag.pointerId) {
+      aimDrag = null
+      return
+    }
     if (event.pointerType === 'mouse') return
     if (!input.active || event.pointerId !== input.pointer) return
     if (input.crossedReleaseLine()) finishSwing()
@@ -263,8 +276,16 @@ export function startGame(): void {
       else if (mode !== 'tee') resetToTee()
     }
     if (event.code === 'KeyR') resetToTee()
-    if (event.code === 'KeyQ') cycleDisc(-1)
-    if (event.code === 'KeyE') cycleDisc(1)
+    if (event.code === 'KeyQ') {
+      aimDeg = clamp(aimDeg - 3, -28, 28)
+      world.setAim(aimDeg)
+      if (mode === 'tee') world.placeTeeCamera()
+    }
+    if (event.code === 'KeyE') {
+      aimDeg = clamp(aimDeg + 3, -28, 28)
+      world.setAim(aimDeg)
+      if (mode === 'tee') world.placeTeeCamera()
+    }
     if (event.code === 'KeyC') {
       wind = { speedMph: 0, fromDeg: 0 }
       hud.setWind(wind)
@@ -280,7 +301,7 @@ export function startGame(): void {
 
   window.addEventListener('resize', () => {
     world.resize()
-    if (input.active) hud.setSwingFill(input.barFillPx(hud.swingTrackWidth(), window.innerWidth))
+    if (input.active) hud.setSwingFill(input.barFillPx(hud.swingTrackWidth()))
   })
 
   const tick = (now: number) => {

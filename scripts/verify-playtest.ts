@@ -1,8 +1,10 @@
 import * as THREE from 'three'
 import { DISCS, discById } from '../src/discs.ts'
 import { gripFromTaps, simulateFlight, type Release, type Wind } from '../src/physics.ts'
-import { hyzerFromHeight, hyzerLabel, noseFromHeight, noseLabel } from '../src/throwInput.ts'
-import { applyDiscOrientation } from '../src/world.ts'
+import { coursePinVisible, COURSE_PIN_SCALE } from '../src/pin.ts'
+import { ThrowInput, hyzerFromHeight, hyzerLabel, noseFromHeight, noseLabel } from '../src/throwInput.ts'
+import { applyDiscOrientation, TRACER_OPACITY, TRACER_RADIUS } from '../src/world.ts'
+import { readFileSync } from 'node:fs'
 
 const calm: Wind = { speedMph: 0, fromDeg: 0 }
 const guideY = 500
@@ -39,8 +41,11 @@ check(brands.has('Innovate') && !brands.has('Innowa'), 'Innowa should be renamed
 check(brands.has('Discshaft') && !brands.has('Discrapt'), 'Discrapt should be renamed Discshaft')
 check(brands.has('Dramatic Discs') && !brands.has('Dynamite Discs'), 'Dynamite Discs should be renamed Dramatic Discs')
 
-const hyzerAbove = hyzerFromHeight(guideY - 120, guideY)
-const anhyzerBelow = hyzerFromHeight(guideY + 120, guideY)
+const modestHyzer = hyzerFromHeight(guideY - 24, guideY)
+const hyzerAbove = hyzerFromHeight(guideY - 80, guideY)
+const anhyzerBelow = hyzerFromHeight(guideY + 80, guideY)
+check(modestHyzer > 8, `modest 24px offset should already be a clear hyzer, got ${modestHyzer}`)
+check(hyzerFromHeight(guideY, guideY) === 0, 'on-line reach should stay flat')
 const noseUp = noseFromHeight(guideY - 80, guideY)
 const noseDown = noseFromHeight(guideY + 80, guideY)
 check(hyzerAbove > 8, `reach above line should be hyzer, got ${hyzerAbove}`)
@@ -100,6 +105,36 @@ const flipSamples = flipFlight.samples.filter((sample) => sample.phase === 'flig
 const minBank = flipSamples.reduce((min, sample) => Math.min(min, sample.bank), 16)
 check(flipFlight.shape === 'HYZER FLIP' || minBank < 4, `understable hyzer should flip toward flat, shape ${flipFlight.shape}, minBank ${minBank}`)
 check(flipFlight.offlineFt > hyzerFlight.offlineFt, 'flipped understable disc should finish righter than a Bzzzz hyzer')
+
+const swing = new ThrowInput()
+const left = 120
+const right = 920
+swing.begin(left, guideY, guideY, 1, 0, 'mouse', right - left)
+swing.move(right, guideY - 24, 180, 1280)
+swing.move(left + 4, guideY - 10, 360, 1280)
+check(swing.crossedReleaseLine(), 'swing should release when the pull returns to the left start')
+const swingShot = swing.release(bzzzz, 360, 1280)
+check(Boolean(swingShot && swingShot.hyzerDeg > 8), 'left-to-right reach above the line should record hyzer')
+check(Boolean(swingShot && swingShot.reach > 0.8), `full bar travel should produce high power, got ${swingShot?.reach}`)
+
+check(TRACER_RADIUS < 0.1, `tracer should be skinny, radius ${TRACER_RADIUS}`)
+check(TRACER_OPACITY === 0.5, `tracer opacity should be 50%, got ${TRACER_OPACITY}`)
+check(COURSE_PIN_SCALE === 0.2, 'course pin should be 20% of the old size')
+check(!coursePinVisible({ x: 0, y: 5, z: 0 }, { x: 0, y: 0, z: 200 }, []), 'pin stays hidden beyond 25 yards')
+check(coursePinVisible({ x: 0, y: 5, z: 140 }, { x: 0, y: 0, z: 200 }, []), 'pin shows inside 25 yards with a clear view')
+check(!coursePinVisible({ x: 0, y: 5, z: 140 }, { x: 0, y: 0, z: 200 }, [{ x: 0, z: 170, radius: 4 }]), 'pin hides behind a tree')
+
+const hudSrc = readFileSync(new URL('../src/hud.ts', import.meta.url), 'utf8')
+const gameSrc = readFileSync(new URL('../src/game.ts', import.meta.url), 'utf8')
+const worldSrc = readFileSync(new URL('../src/world.ts', import.meta.url), 'utf8')
+check(!hudSrc.includes('flight-pill'), 'carry window should be removed')
+check(!gameSrc.includes('dropPin('), 'driving range should not drop the disc pin')
+check(gameSrc.includes("KeyQ") && gameSrc.includes('aimDeg - 3'), 'Q should aim left')
+check(gameSrc.includes("KeyE") && gameSrc.includes('aimDeg + 3'), 'E should aim right')
+check(gameSrc.includes('aimDrag'), 'touch drag above the throw box should aim')
+check(worldSrc.includes('camera.scale.x = -1'), '3D view should mirror X so anhyzer flies right on screen')
+check(anhyzerFlight.landed.x > 12, 'anhyzer 3D landing x should be right of center')
+check(hyzerFlight.landed.x < -8, 'hyzer 3D landing x should be left of center')
 
 if (problems.length) {
   console.error('\nFAILED')
