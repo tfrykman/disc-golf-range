@@ -50,7 +50,7 @@ export function startGame(): void {
     world.clearTracer()
     world.setAim(aimDeg)
     world.placeTeeCamera()
-    world.disc.position.set(0.6, 0.22, 1.4)
+    world.disc.position.set(-0.6, 4, 1.4)
     world.previewPose(0, 0, 0)
     hud.setSwingArmed(false)
     hud.setGuideVisible(true)
@@ -331,7 +331,7 @@ export function startGame(): void {
       if (trail.length % 2 === 0) {
         const points = result.samples
           .filter((item) => item.t <= flightT && item.phase === 'flight')
-          .map((item) => new THREE.Vector3(item.x, Math.max(0.4, item.y), item.z))
+          .map((item) => new THREE.Vector3(-item.x, Math.max(0.4, item.y), item.z))
         world.setTracer(points)
       }
       const dist = Math.hypot(sample.x, sample.z)

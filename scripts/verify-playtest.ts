@@ -3,7 +3,7 @@ import { DISCS, discById } from '../src/discs.ts'
 import { gripFromTaps, simulateFlight, type Release, type Wind } from '../src/physics.ts'
 import { coursePinVisible, COURSE_PIN_SCALE } from '../src/pin.ts'
 import { ThrowInput, hyzerFromHeight, hyzerLabel, noseFromHeight, noseLabel } from '../src/throwInput.ts'
-import { applyDiscOrientation, TRACER_OPACITY, TRACER_RADIUS } from '../src/world.ts'
+import { applyDiscOrientation, TEE_DISC_HEIGHT, TRACER_OPACITY, TRACER_RADIUS, viewX } from '../src/world.ts'
 import { readFileSync } from 'node:fs'
 
 const calm: Wind = { speedMph: 0, fromDeg: 0 }
@@ -44,7 +44,8 @@ check(brands.has('Dramatic Discs') && !brands.has('Dynamite Discs'), 'Dynamite D
 const modestHyzer = hyzerFromHeight(guideY - 24, guideY)
 const hyzerAbove = hyzerFromHeight(guideY - 80, guideY)
 const anhyzerBelow = hyzerFromHeight(guideY + 80, guideY)
-check(modestHyzer > 8, `modest 24px offset should already be a clear hyzer, got ${modestHyzer}`)
+check(Math.abs(modestHyzer - 24 * 1.44) < 0.01, `sensitivity should be 3x the previous 0.48, got ${modestHyzer}`)
+check(modestHyzer > 30, `tripled sensitivity should make 24px a strong hyzer, got ${modestHyzer}`)
 check(hyzerFromHeight(guideY, guideY) === 0, 'on-line reach should stay flat')
 const noseUp = noseFromHeight(guideY - 80, guideY)
 const noseDown = noseFromHeight(guideY + 80, guideY)
@@ -132,9 +133,16 @@ check(!gameSrc.includes('dropPin('), 'driving range should not drop the disc pin
 check(gameSrc.includes("KeyQ") && gameSrc.includes('aimDeg - 3'), 'Q should aim left')
 check(gameSrc.includes("KeyE") && gameSrc.includes('aimDeg + 3'), 'E should aim right')
 check(gameSrc.includes('aimDrag'), 'touch drag above the throw box should aim')
-check(worldSrc.includes('camera.scale.x = -1'), '3D view should mirror X so anhyzer flies right on screen')
-check(anhyzerFlight.landed.x > 12, 'anhyzer 3D landing x should be right of center')
-check(hyzerFlight.landed.x < -8, 'hyzer 3D landing x should be left of center')
+check(!worldSrc.includes('camera.scale.x = -1'), 'do not mirror the whole camera')
+check(viewX(12) < 0 && viewX(-12) > 0, 'view X should put physics right on the rendered right')
+check(anhyzerFlight.landed.x > 12, 'anhyzer physics landing x should be right of center')
+check(hyzerFlight.landed.x < -8, 'hyzer physics landing x should be left of center')
+check(TEE_DISC_HEIGHT >= 4, 'tee disc should start about 4 ft up')
+const tiltDrop = Math.sin((36 * Math.PI) / 180) * 0.52 * 2.7
+check(TEE_DISC_HEIGHT - tiltDrop > 0.4, `max hyzer tilt should stay above the ground, clearance ${TEE_DISC_HEIGHT - tiltDrop}`)
+check(gameSrc.includes('data-aim') || hudSrc.includes('data-aim="-1"'), 'aim buttons should exist')
+check(hudSrc.includes('Aim L') && hudSrc.includes('data-aim="-1"'), 'left aim button exists')
+check(gameSrc.includes('aimDeg + dir * 3'), 'aim handler uses button direction')
 
 if (problems.length) {
   console.error('\nFAILED')

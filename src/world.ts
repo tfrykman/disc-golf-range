@@ -4,6 +4,12 @@ import type { FlightSample } from './physics.ts'
 
 export const TRACER_RADIUS = 0.055
 export const TRACER_OPACITY = 0.5
+export const TEE_DISC_HEIGHT = 4
+
+/** Physics +X is right on the minimap. The tee camera looks down +Z, which puts +X on the left, so the 3D view uses the opposite X. */
+export function viewX(x: number): number {
+  return -x
+}
 
 export type World = {
   renderer: THREE.WebGLRenderer
@@ -40,9 +46,6 @@ export function createWorld(canvas: HTMLCanvasElement): World {
   scene.fog = new THREE.Fog('#c9d7c4', 280, 980)
 
   const camera = new THREE.PerspectiveCamera(58, 1, 0.2, 2400)
-  // Looking downrange (+Z), a normal camera puts +X on the left. Mirror X so
-  // physics/minimap right (+X, anhyzer) appears on the right of the range.
-  camera.scale.x = -1
 
   const hemi = new THREE.HemisphereLight('#f4f7ef', '#6f8f4a', 1.15)
   scene.add(hemi)
@@ -113,18 +116,18 @@ export function createWorld(canvas: HTMLCanvasElement): World {
   const placeTeeCamera = () => {
     const rad = aimRad()
     const back = 16
-    camera.position.set(-Math.sin(rad) * back, 5.4, -Math.cos(rad) * back)
-    camera.lookAt(Math.sin(rad) * 70, 6.5, Math.cos(rad) * 70)
+    camera.position.set(viewX(-Math.sin(rad) * back), 5.4, -Math.cos(rad) * back)
+    camera.lookAt(viewX(Math.sin(rad) * 70), 6.5, Math.cos(rad) * 70)
   }
 
   const cutToFlightCamera = (sample: FlightSample) => {
-    camera.position.set(sample.x + 3.2, Math.max(9, sample.y + 8), sample.z - 18)
-    camera.lookAt(sample.x, sample.y + 0.6, sample.z + 16)
+    camera.position.set(viewX(sample.x + 3.2), Math.max(9, sample.y + 8), sample.z - 18)
+    camera.lookAt(viewX(sample.x), sample.y + 0.6, sample.z + 16)
   }
 
   const followFlight = (sample: FlightSample, dt: number) => {
-    flightPos.set(sample.x + 2.6, Math.max(8.5, sample.y + 7.5), sample.z - 18)
-    flightLook.set(sample.x, sample.y + 0.4, sample.z + 18)
+    flightPos.set(viewX(sample.x + 2.6), Math.max(8.5, sample.y + 7.5), sample.z - 18)
+    flightLook.set(viewX(sample.x), sample.y + 0.4, sample.z + 18)
     const k = 1 - Math.exp(-dt * 5.2)
     camera.position.lerp(flightPos, k)
     camera.lookAt(flightLook)
@@ -132,14 +135,14 @@ export function createWorld(canvas: HTMLCanvasElement): World {
 
   const updateDisc = (sample: FlightSample, spin: number) => {
     disc.visible = true
-    disc.position.set(sample.x, Math.max(0.18, sample.y), sample.z)
-    const heading = Math.atan2(sample.x, Math.max(0.001, sample.z))
+    disc.position.set(viewX(sample.x), Math.max(0.18, sample.y), sample.z)
+    const heading = Math.atan2(viewX(sample.x), Math.max(0.001, sample.z))
     applyDiscOrientation(disc, sample.bank, sample.nose, heading, spin)
   }
 
   const previewPose = (hyzerDeg: number, noseDeg: number, spin: number) => {
     disc.visible = true
-    disc.position.set(0.6, 0.22, 1.4)
+    disc.position.set(viewX(0.6), TEE_DISC_HEIGHT, 1.4)
     applyDiscOrientation(disc, hyzerDeg, noseDeg, aimRad(), spin)
   }
 
@@ -160,8 +163,8 @@ export function createWorld(canvas: HTMLCanvasElement): World {
   const dropPin = (x: number, z: number) => {
     pin.visible = true
     pinAge = 0
-    pinTarget.set(x, 0, z)
-    pin.position.set(x, 18, z)
+    pinTarget.set(viewX(x), 0, z)
+    pin.position.set(viewX(x), 18, z)
   }
 
   const hidePin = () => {
@@ -178,7 +181,7 @@ export function createWorld(canvas: HTMLCanvasElement): World {
   }
 
   placeTeeCamera()
-  disc.position.set(0.6, 0.22, 1.4)
+  disc.position.set(viewX(0.6), TEE_DISC_HEIGHT, 1.4)
   disc.scale.setScalar(2.7)
   resize()
 

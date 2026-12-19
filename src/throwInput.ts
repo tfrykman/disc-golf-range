@@ -21,7 +21,7 @@ export type ThrowResult = {
 type Phase = 'idle' | 'reach' | 'pull'
 export type ThrowSource = 'mouse' | 'touch'
 
-export const HYZER_SENSITIVITY = 0.48
+export const HYZER_SENSITIVITY = 1.44
 
 export class ThrowInput {
   phase: Phase = 'idle'
