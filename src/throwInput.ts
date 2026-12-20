@@ -120,7 +120,7 @@ export class ThrowInput {
   }
 
   release(disc: Disc, now: number, _width: number): ThrowResult | null {
-    if (this.phase === 'idle') {
+    if (this.phase === 'idle' || this.peakX - this.startX < 28) {
       this.cancel()
       return null
     }
@@ -177,7 +177,7 @@ export class ThrowInput {
   }
 
   crossedReleaseLine(): boolean {
-    return this.phase !== 'idle' && this.lastX <= this.startX + 8 && this.peakX - this.startX >= 4
+    return this.phase !== 'idle' && this.lastX <= this.startX + 8 && this.peakX - this.startX >= 28
   }
 
   shouldAbortMouse(): boolean {

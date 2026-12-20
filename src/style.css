@@ -82,8 +82,7 @@ html, body, #app {
   border-radius: 50%;
   background: #ffe14a;
   box-shadow: 0 0 0 6px rgba(255, 225, 74, 0.22), 0 0 22px rgba(255, 214, 64, 0.95);
-  pointer-events: auto;
-  cursor: pointer;
+  pointer-events: none;
 }
 
 .reach-track {
@@ -245,6 +244,46 @@ body.swing-armed #disc-reticle { display: block; }
 }
 
 .callout.open { display: block; }
+
+.wind-readout {
+  position: absolute;
+  top: 14px;
+  right: 14px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  pointer-events: none;
+  color: #fff;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
+}
+
+.wind-circle {
+  width: 42px;
+  height: 42px;
+  border-radius: 50%;
+  border: 2px solid rgba(255, 255, 255, 0.9);
+  display: grid;
+  place-items: center;
+  background: rgba(20, 40, 70, 0.18);
+}
+
+.wind-strength {
+  font: 700 13px/1 "Avenir Next", sans-serif;
+}
+
+.control-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.more-menu {
+  display: none;
+  gap: 6px;
+}
+
+.more-menu.open { display: flex; }
 
 .thumb-bar {
   position: absolute;
@@ -550,10 +589,18 @@ button:hover { background: rgba(255, 244, 220, 0.22); }
     gap: 6px;
     padding: 8px;
   }
-  .disc-pill { min-width: 0; flex: 1 1 140px; }
-  .wind-controls { display: none; }
+  .thumb-bar {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .disc-pill { width: 100%; min-width: 0; }
+  .control-row { width: 100%; }
+  .control-row > button, .control-row .mode-toggle { flex: 1 1 0; }
+  .wind-controls, .desktop-aim { display: none; }
   .hints { display: none; }
-  .last-shot { width: 100%; margin-left: 0; }
+  .last-shot { width: 100%; margin-left: 0; text-align: center; }
+  .more-menu { width: 100%; }
+  .more-menu.open { display: flex; }
   .telemetry { top: 78px; right: 8px; width: min(220px, 70vw); }
   .minimap-wrap { bottom: 118px; }
   .help { top: 42%; }

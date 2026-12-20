@@ -16,10 +16,14 @@ export function createGolfer(): {
   setDiscLook: (disc: Disc) => void
   setThrowPose: (pose: ThrowPose) => void
   update: (dt: number) => void
+  playClip: (name: 'idle' | 'throw' | 'putt', time01?: number) => boolean
 } {
   const group = new THREE.Group()
   group.name = 'golfer'
   let heldDisc: THREE.Object3D | null = null
+  let mixer: THREE.AnimationMixer | null = null
+  const clips = new Map<string, THREE.AnimationAction>()
+  let activeClip = ''
   const bones = new Map<string, THREE.Bone>()
   const bind = new Map<string, THREE.Quaternion>()
 
@@ -40,9 +44,36 @@ export function createGolfer(): {
         bind.set(child.name, child.quaternion.clone())
       }
     })
+    mixer = new THREE.AnimationMixer(model)
+    for (const clip of gltf.animations) {
+      const key = clip.name.trim().toLowerCase()
+      if (key === 'idle' || key === 'throw' || key === 'putt') {
+        clips.set(key, mixer.clipAction(clip))
+      }
+    }
   })
 
+  const playClip = (name: 'idle' | 'throw' | 'putt', time01 = 0) => {
+    const action = clips.get(name)
+    if (!action || !mixer) return false
+    if (activeClip !== name) {
+      clips.forEach((item) => item.stop())
+      action.reset().play()
+      activeClip = name
+    }
+    action.paused = true
+    action.time = Math.max(0, Math.min(1, time01)) * Math.max(0.001, action.getClip().duration)
+    mixer.update(0)
+    return true
+  }
+
   const setThrowPose = (pose: ThrowPose) => {
+    const clipName = pose.phase === 'idle' ? 'idle' : 'throw'
+    const clipTime = pose.phase === 'idle' ? 0 : pose.phase === 'reach' ? pose.reach * 0.45 : pose.phase === 'pull' ? 0.45 + pose.pull * 0.35 : 0.8 + pose.follow * 0.2
+    if (playClip(clipName, clipTime)) {
+      if (heldDisc) heldDisc.visible = pose.phase !== 'follow'
+      return
+    }
     for (const [name, bone] of bones) {
       const rest = bind.get(name)
       if (rest) bone.quaternion.copy(rest)
@@ -96,7 +127,10 @@ export function createGolfer(): {
       })
     },
     setThrowPose,
-    update: () => {},
+    update: () => {
+      mixer?.update(0)
+    },
+    playClip,
   }
 }
 

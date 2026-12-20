@@ -9,6 +9,7 @@ import { createWorld } from './world.ts'
 import { hyzerLabel, setHyzerSensitivity, setNoseSensitivity } from './throwInput.ts'
 import { startMaxDistanceFt } from './discs.ts'
 import { tuning } from './tuning.ts'
+import { snapAim, type AimSnapState } from './aimSnap.ts'
 type Mode = 'tee' | 'flight' | 'linger'
 
 export function startGame(): void {
@@ -46,6 +47,8 @@ export function startGame(): void {
   let gestureMode: 'aim' | 'zoom' | null = null
   let caughtLabel: string | null = null
   let puttMode = false
+  let aimRaw = 0
+  const aimSnap: AimSnapState = { centerDeg: null }
 
   hud.setDisc(disc)
   hud.setWind(wind)
@@ -62,6 +65,11 @@ export function startGame(): void {
     while (next > 180) next -= 360
     while (next < -180) next += 360
     return next
+  }
+
+  const applyAim = (raw: number) => {
+    aimRaw = wrapAim(raw)
+    aimDeg = playMode === 'circle' ? snapAim(aimRaw, CIRCLE_BASKETS, aimSnap) : aimRaw
   }
 
   const resetToTee = () => {
@@ -210,6 +218,8 @@ export function startGame(): void {
   const setPlayMode = (next: PlayMode) => {
     playMode = next
     puttMode = next === 'circle'
+    aimSnap.centerDeg = null
+    aimRaw = 0
     aimDeg = 0
     hud.setPlayMode(playMode)
     world.setPlayMode(playMode)
@@ -244,7 +254,7 @@ export function startGame(): void {
   hud.onPlayAgain(() => startNewRound())
   hud.onMode(setPlayMode)
   hud.onAim((dir) => {
-    aimDeg = wrapAim(aimDeg + dir * 3)
+    applyAim(aimRaw + dir * 3)
     world.setAim(aimDeg)
     if (mode === 'tee') world.placeTeeCamera()
   })
@@ -363,7 +373,7 @@ export function startGame(): void {
       } else {
         const dx = mid - aimLastX
         aimLastX = mid
-        aimDeg = wrapAim(aimDeg + dx * 0.08)
+        applyAim(aimRaw + dx * 0.08)
         world.setAim(aimDeg)
         world.placeTeeCamera()
       }
@@ -410,12 +420,12 @@ export function startGame(): void {
       else resetToTee()
     }
     if (event.code === 'KeyQ') {
-      aimDeg = wrapAim(aimDeg - 3)
+      applyAim(aimRaw - 3)
       world.setAim(aimDeg)
       if (mode === 'tee') world.placeTeeCamera()
     }
     if (event.code === 'KeyE') {
-      aimDeg = wrapAim(aimDeg + 3)
+      applyAim(aimRaw + 3)
       world.setAim(aimDeg)
       if (mode === 'tee') world.placeTeeCamera()
     }
@@ -437,9 +447,9 @@ export function startGame(): void {
 
     if (mode === 'tee') {
       const fine = keys.has('ShiftLeft') || keys.has('ShiftRight') ? 0.35 : 1
-      if (keys.has('KeyA') || keys.has('ArrowLeft')) aimDeg -= 28 * dt * fine
-      if (keys.has('KeyD') || keys.has('ArrowRight')) aimDeg += 28 * dt * fine
-      aimDeg = wrapAim(aimDeg)
+      if (keys.has('KeyA') || keys.has('ArrowLeft')) aimRaw -= 28 * dt * fine
+      if (keys.has('KeyD') || keys.has('ArrowRight')) aimRaw += 28 * dt * fine
+      applyAim(aimRaw)
       world.setAim(aimDeg)
       world.placeTeeCamera()
       spin += dt * 0.6

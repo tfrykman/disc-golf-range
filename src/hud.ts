@@ -58,6 +58,10 @@ export function createHud(root: HTMLElement): Hud {
       <div class="score-row"><span class="value" id="score-value">0</span><span class="shots" id="shot-dots"></span></div>
       <div class="sub" id="shots-left">5 shots left</div>
     </div>
+    <div class="wind-readout" id="wind-readout" aria-label="Wind">
+      <div class="wind-circle"><span class="wind-arrow" id="wind-arrow">↑</span></div>
+      <div class="wind-strength" id="wind-strength">Calm</div>
+    </div>
     <div class="callout" id="callout"></div>
     <div class="card telemetry" id="telemetry">
       <h2 id="shape">READY</h2>
@@ -78,11 +82,15 @@ export function createHud(root: HTMLElement): Hud {
         </span>
         <span class="chevron">▴</span>
       </button>
-      <div class="mode-toggle">
-        <button type="button" data-mode="range" class="active">Range</button>
-        <button type="button" data-mode="circle">Circle</button>
+      <div class="control-row">
+        <div class="mode-toggle">
+          <button type="button" data-mode="range" class="active">Range</button>
+          <button type="button" data-mode="circle">Circle</button>
+        </div>
+        <button type="button" id="map-btn" aria-label="Map">Map</button>
+        <button type="button" id="stats-btn">Stats</button>
+        <button type="button" id="more-btn" aria-label="More">•••</button>
       </div>
-      <div class="wind-chip" id="wind-chip"><span class="wind-arrow" id="wind-arrow">·</span><span id="wind-label">Calm</span></div>
       <div class="wind-controls">
         <button type="button" data-wind="calm">Calm</button>
         <button type="button" data-wind="random">Random</button>
@@ -91,12 +99,12 @@ export function createHud(root: HTMLElement): Hud {
         <button type="button" data-wind="left">Dir L</button>
         <button type="button" data-wind="right">Dir R</button>
       </div>
-      <button type="button" data-aim="-1">Aim L</button>
-      <button type="button" data-aim="1">Aim R</button>
-      <button type="button" id="map-btn" aria-label="Map">Map</button>
-      <button type="button" id="stats-btn">Stats</button>
-      <button type="button" id="reset-btn">Reset</button>
-      <button type="button" id="debug-btn">Debug</button>
+      <button type="button" class="desktop-aim" data-aim="-1">Aim L</button>
+      <button type="button" class="desktop-aim" data-aim="1">Aim R</button>
+      <div class="more-menu" id="more-menu">
+        <button type="button" id="reset-btn">Reset round</button>
+        <button type="button" id="debug-btn">Debug</button>
+      </div>
       <div class="last-shot" id="last-shot">Throw to score</div>
     </div>
     <div class="card minimap-wrap" id="minimap-wrap"><canvas id="minimap" width="102" height="210"></canvas></div>
@@ -173,7 +181,7 @@ export function createHud(root: HTMLElement): Hud {
   `).join('')
 
   root.querySelector('#disc-card')!.addEventListener('click', () => {
-    root.querySelector('#bag')!.classList.add('open')
+    root.querySelector('#bag')!.classList.toggle('open')
   })
   root.querySelector('#bag')!.addEventListener('click', (event) => {
     const target = event.target as HTMLElement
@@ -196,9 +204,17 @@ export function createHud(root: HTMLElement): Hud {
   root.querySelectorAll<HTMLButtonElement>('[data-mode]').forEach((button) => {
     button.addEventListener('click', () => modeHandler((button.dataset.mode as PlayMode) ?? 'range'))
   })
-  root.querySelector('#reset-btn')!.addEventListener('click', () => resetHandler())
+  root.querySelector('#reset-btn')!.addEventListener('click', () => {
+    resetHandler()
+    root.querySelector('#more-menu')!.classList.remove('open')
+  })
   const debugPanel = root.querySelector('#debug-panel')!
-  root.querySelector('#debug-btn')!.addEventListener('click', () => debugPanel.classList.add('open'))
+  const moreMenu = root.querySelector('#more-menu')!
+  root.querySelector('#more-btn')!.addEventListener('click', () => moreMenu.classList.toggle('open'))
+  root.querySelector('#debug-btn')!.addEventListener('click', () => {
+    debugPanel.classList.toggle('open')
+    moreMenu.classList.remove('open')
+  })
   root.querySelector('#debug-close')!.addEventListener('click', () => debugPanel.classList.remove('open'))
   const discChoice = root.querySelector<HTMLSelectElement>('#dbg-disc-choice')!
   discChoice.innerHTML = DISCS.map((disc) => `<option value="${disc.id}">${disc.mold}</option>`).join('')
@@ -231,11 +247,13 @@ export function createHud(root: HTMLElement): Hud {
   }
 
   const setWind = (wind: Wind) => {
-    root.querySelector('#wind-label')!.textContent = windLabel(wind)
     const arrow = root.querySelector('#wind-arrow') as HTMLElement
     const going = (wind.fromDeg + 180) % 360
     arrow.style.transform = `rotate(${going}deg)`
-    arrow.textContent = wind.speedMph < 0.4 ? '·' : '↑'
+    arrow.textContent = '↑'
+    const strength = wind.speedMph < 0.4 ? 'Calm' : `${Math.round(wind.speedMph)} mph`
+    root.querySelector('#wind-strength')!.textContent = strength
+    root.querySelector('#wind-readout')!.setAttribute('aria-label', windLabel(wind))
   }
 
   const setRound = (score: number, shotsLeft: number) => {
