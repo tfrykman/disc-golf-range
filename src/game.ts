@@ -139,6 +139,7 @@ export function startGame(): void {
     hud.hideTrace()
     hud.setPower(0, false, 0)
     const first = result.samples[0]
+    world.cutToFlightCamera(first)
     world.updateDisc(first, 0)
   }
 
@@ -472,8 +473,7 @@ export function startGame(): void {
       const sample = sampleAt(flightT)
       spin += dt * ((release?.spinRpm ?? 900) / 60) * Math.PI * 2 * 0.15
       world.updateDisc(sample, spin)
-      if (flightT < 0.95) world.placeTeeCamera()
-      else world.followFlight(sample, dt)
+      world.followFlight(sample, dt)
       trail.push({ x: sample.x, z: sample.z })
       if (trail.length % 2 === 0) {
         const points = result.samples

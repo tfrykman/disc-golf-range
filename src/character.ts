@@ -15,6 +15,11 @@ export type ThrowPose = {
 const MODEL_SCALE = 3.28
 const RELEASE_FRAME = 13
 const RELEASE_CLIP_FRAMES = 45
+// Frame 15 is the right-hand backhand finish, arm straight at the target.
+// Later ThrowRelease frames rotate that arm around the body and swing the left arm with it.
+const FOLLOW_FRAME = 15
+const PUTT_RELEASE_FRAME = 33
+const PUTT_CLIP_FRAMES = 60
 
 export function createGolfer(): {
   group: THREE.Group
@@ -41,6 +46,8 @@ export function createGolfer(): {
     model.rotation.y = Math.PI
     model.traverse((child) => {
       if (child.name === 'Icosphere') child.visible = false
+      // Bags and carts are never on the character while throwing.
+      if (child.name === 'CrossbodyStrap' || child.name.startsWith('SlingDisc_')) child.visible = false
       if (child instanceof THREE.Mesh) {
         child.castShadow = true
         child.receiveShadow = true
@@ -138,16 +145,19 @@ export function createGolfer(): {
       if (putt) {
         const clip = actionFor('Putt')
         const duration = clip?.getClip().duration ?? 1
-        const clipTime = Math.min(duration, duration * 0.55 + releaseTime)
-        play('Putt', clipTime, false)
-        // Putt release is frame 33 of 60. Hide the hand disc as soon as the flying disc appears.
-        if (heldDisc) heldDisc.visible = clipTime < duration * (33 / 60)
+        const puttReleaseAt = duration * (PUTT_RELEASE_FRAME / PUTT_CLIP_FRAMES)
+        // Hold the putt finish. Later frames drop the arm and swing it behind the body.
+        play('Putt', puttReleaseAt, false)
+        // The flying disc appears at launch, so the hand disc leaves with it.
+        if (heldDisc) heldDisc.visible = false
       } else {
         const clip = actionFor('ThrowRelease')
         const duration = clip?.getClip().duration ?? 1
-        play('ThrowRelease', Math.min(duration, releaseTime), false)
         const releaseAt = duration * (RELEASE_FRAME / RELEASE_CLIP_FRAMES)
-        if (heldDisc) heldDisc.visible = releaseTime < releaseAt
+        const followAt = duration * (FOLLOW_FRAME / RELEASE_CLIP_FRAMES)
+        // Play through the finish toward the target, then hold. Do not play the wrap.
+        play('ThrowRelease', Math.min(followAt, releaseTime), false)
+        if (heldDisc) heldDisc.visible = false
         // Reachback starts turned the RHBH way, then the release opens back toward the target.
         flipTurn(clamp(1 - releaseTime / Math.max(0.001, releaseAt), 0, 1))
       }
