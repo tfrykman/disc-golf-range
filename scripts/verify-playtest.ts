@@ -5,7 +5,8 @@ import { CIRCLE_BASKETS, scoreLanding, SHOTS_PER_ROUND, TARGETS } from '../src/s
 import { startMaxDistanceFt, approxDistanceLabel } from '../src/discs.ts'
 import { applyBasketCatch, findBasketCatch } from '../src/catch.ts'
 import { coursePinVisible, COURSE_PIN_SCALE } from '../src/pin.ts'
-import { ThrowInput, gripFromSwingSpeed, hyzerFromHeight, hyzerLabel, noseFromHeight, noseLabel, NOSE_SENSITIVITY } from '../src/throwInput.ts'
+import { ThrowInput, gripFromSwingSpeed, hyzerFromHeight, hyzerLabel, noseFromHeight, noseLabel, NOSE_SENSITIVITY, releaseDirectionError, SWING_FAST_EXTREME, SWING_SLOW_EXTREME, SWING_SWEET } from '../src/throwInput.ts'
+import { spinForGrip } from '../src/physics.ts'
 import { applyDiscOrientation, TEE_DISC_HEIGHT, TRACER_OPACITY, TRACER_RADIUS, viewX } from '../src/world.ts'
 import { readFileSync } from 'node:fs'
 
@@ -70,11 +71,15 @@ check(noseLabel(noseUp).includes('Up'), `nose up label ${noseLabel(noseUp)}`)
 check(noseLabel(noseDown).includes('Down'), `nose down label ${noseLabel(noseDown)}`)
 check(noseLabel(0) === 'Flat', 'flat nose label')
 
-check(gripFromSwingSpeed(400) === 'loose', 'slow swing should be loose grip')
-check(gripFromSwingSpeed(1000) === 'neutral', 'medium swing should be neutral grip')
-check(gripFromSwingSpeed(1800) === 'tight', 'fast swing should be tight grip')
-check(gripFromSwingSpeed(2800) === 'griplock', 'very fast swing should griplock')
-
+check(gripFromSwingSpeed(1.4) === 'loose', 'slow swing should be loose grip')
+check(gripFromSwingSpeed(SWING_SWEET) === 'neutral', 'sweet-spot swing should be neutral grip')
+check(gripFromSwingSpeed(3.6) === 'tight', 'fast swing should be tight grip')
+check(gripFromSwingSpeed(SWING_FAST_EXTREME) === 'griplock', 'very fast swing should griplock')
+check(releaseDirectionError(SWING_SWEET) === 0, 'sweet-spot swing should start on the aim line')
+check(releaseDirectionError(SWING_SLOW_EXTREME) === -45, 'slowest swing should push 45 degrees left')
+check(releaseDirectionError(SWING_FAST_EXTREME) === 45, 'griplock should pull 45 degrees right')
+check(releaseDirectionError(1.9) < -5 && releaseDirectionError(1.9) > -45, 'a slightly slow swing should push partway left')
+check(releaseDirectionError(4) > 5 && releaseDirectionError(4) < 45, 'a slightly fast swing should pull partway right')
 const hyzerPose = edgeHeights(hyzerAbove, 0)
 const anhyzerPose = edgeHeights(anhyzerBelow, 0)
 const noseUpPose = edgeHeights(0, noseUp)
@@ -85,6 +90,20 @@ check(noseUpPose.frontY > noseUpPose.backY, 'nose up should raise the front edge
 check(noseDownPose.frontY < noseDownPose.backY, 'nose down should drop the front edge')
 
 const bzzzz = discById('bzzzz')
+check(spinForGrip(bzzzz, 0.8, 'loose') === spinForGrip(bzzzz, 0.8, 'griplock'), 'grip should not change spin')
+const sweetFlight = simulateFlight(bzzzz, shot({ speedMph: 54, directionErrorDeg: 0 }), calm)
+const slowFlight = simulateFlight(bzzzz, shot({ speedMph: 54, directionErrorDeg: -45 }), calm)
+const fastFlight = simulateFlight(bzzzz, shot({ speedMph: 54, directionErrorDeg: 45 }), calm)
+const gripFlight = simulateFlight(bzzzz, shot({ speedMph: 54, grip: 'griplock', directionErrorDeg: 0 }), calm)
+const startHeading = (flight: typeof sweetFlight) => {
+  const sample = flight.samples[2] ?? flight.samples[1]
+  return Math.atan2(sample.x, sample.z) * 180 / Math.PI
+}
+check(Math.abs(startHeading(sweetFlight)) < 1, `sweet-spot flight should start on aim, got ${startHeading(sweetFlight)}`)
+check(startHeading(slowFlight) < -40, `slow flight should start left, got ${startHeading(slowFlight)}`)
+check(startHeading(fastFlight) > 40, `fast flight should start right, got ${startHeading(fastFlight)}`)
+check(Math.abs(startHeading(gripFlight)) < 1, 'griplock label alone should not add a second direction turn')
+check(Math.abs(sweetFlight.offlineFt - gripFlight.offlineFt) < 0.2, 'grip should not change the flight shape')
 const speed = 40 + bzzzz.speed * 1.6
 const hyzerFlight = simulateFlight(bzzzz, shot({ speedMph: speed, hyzerDeg: hyzerAbove }), calm)
 const anhyzerFlight = simulateFlight(bzzzz, shot({ speedMph: speed, hyzerDeg: anhyzerBelow }), calm)
@@ -150,6 +169,14 @@ slow.move(left + 4, guideY, 2000, 1280)
 const slowShot = slow.release(bzzzz, 2000, 1280)
 check(Boolean(slowShot && swingShot && Math.abs(slowShot.power - swingShot.power) < 0.05), 'slow and fast swings with the same pull-back should have the same power')
 check(Boolean(slowShot && swingShot && slowShot.grip !== swingShot.grip), 'swing speed should change grip')
+check(Boolean(slowShot && slowShot.directionErrorDeg < -20), `a slow return should push left, got ${slowShot?.directionErrorDeg}`)
+check(Boolean(swingShot && swingShot.directionErrorDeg > 20), `a fast return should pull right, got ${swingShot?.directionErrorDeg}`)
+const phone = new ThrowInput()
+phone.begin(40, guideY, guideY, 1, 0, 'touch', 280)
+phone.move(320, guideY, 180, 390)
+phone.move(44, guideY, 360, 390)
+const phoneShot = phone.release(bzzzz, 360, 390)
+check(Boolean(phoneShot && swingShot && Math.abs(phoneShot.swingSpeed - swingShot.swingSpeed) < 0.15), `phone and desktop swings of the same timing should match, phone ${phoneShot?.swingSpeed} desktop ${swingShot?.swingSpeed}`)
 check(scoreLanding(0, 120).points === 100, 'landing on a target should score 100')
 check(TARGETS.map((target) => target.z).join(',') === '120,165,210,250', 'range targets should sit at 120, 165, 210, and 250 ft')
 check(TARGETS[0].z <= startMaxDistanceFt(discById('aviator')), 'the short target should be reachable with a putter')

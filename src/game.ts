@@ -121,6 +121,7 @@ export function startGame(): void {
       aimDeg,
       grip: shot.grip,
       launchHeightFt: 4.2,
+      directionErrorDeg: shot.directionErrorDeg ?? 0,
     }, wind)
     if (playMode === 'circle' && puttMode) {
       simulated = scaleFlight(simulated, tuning.puttCap / Math.max(1, startMaxDistanceFt(disc)))
@@ -138,7 +139,6 @@ export function startGame(): void {
     hud.hideTrace()
     hud.setPower(0, false, 0)
     const first = result.samples[0]
-    world.cutToFlightCamera(first)
     world.updateDisc(first, 0)
   }
 
@@ -258,18 +258,6 @@ export function startGame(): void {
     world.setAim(aimDeg)
     if (mode === 'tee') world.placeTeeCamera()
   })
-  hud.onWind((action) => {
-    if (action === 'calm') wind = { speedMph: 0, fromDeg: 0 }
-    if (action === 'random') {
-      wind = { speedMph: Math.round(4 + Math.random() * 14), fromDeg: Math.round(Math.random() * 360) }
-    }
-    if (action === 'faster') wind = { ...wind, speedMph: Math.min(24, wind.speedMph + 2) }
-    if (action === 'slower') wind = { ...wind, speedMph: Math.max(0, wind.speedMph - 2) }
-    if (action === 'left') wind = { ...wind, fromDeg: (wind.fromDeg + 330) % 360 }
-    if (action === 'right') wind = { ...wind, fromDeg: (wind.fromDeg + 30) % 360 }
-    hud.setWind(wind)
-  })
-
   const bagOpen = () => Boolean(hudRoot.querySelector('#bag')?.classList.contains('open'))
   const helpOpen = () => Boolean(hudRoot.querySelector('#help'))
   const uiBlocksSwing = (target: EventTarget | null) => {
@@ -461,9 +449,10 @@ export function startGame(): void {
           hyzerDeg: input.liveHyzerDeg(),
           noseDeg: input.liveNoseDeg(),
           follow: 0,
+          putt: playMode === 'circle',
         })
       } else {
-        world.setThrowPose({ phase: 'idle', reach: 0, pull: 0, hyzerDeg: 0, noseDeg: 0, follow: 0 })
+        world.setThrowPose({ phase: 'idle', reach: 0, pull: 0, hyzerDeg: 0, noseDeg: 0, follow: 0, putt: playMode === 'circle' })
       }
       hud.drawMap(aimDeg, trail, landings)
     }
@@ -478,11 +467,13 @@ export function startGame(): void {
         hyzerDeg: release?.hyzerDeg ?? 0,
         noseDeg: release?.noseDeg ?? 0,
         follow: followT,
+        putt: playMode === 'circle',
       })
       const sample = sampleAt(flightT)
       spin += dt * ((release?.spinRpm ?? 900) / 60) * Math.PI * 2 * 0.15
       world.updateDisc(sample, spin)
-      world.followFlight(sample, dt)
+      if (flightT < 0.95) world.placeTeeCamera()
+      else world.followFlight(sample, dt)
       trail.push({ x: sample.x, z: sample.z })
       if (trail.length % 2 === 0) {
         const points = result.samples
@@ -523,7 +514,7 @@ export function startGame(): void {
     if (tuning.debugOverlay) {
       hud.setDebugReadout(`zoom ${tuning.zoom.toFixed(2)}\nwind ${wind.speedMph} from ${wind.fromDeg}\nhyzer ${tuning.hyzerSensitivity.toFixed(2)} nose ${tuning.noseSensitivity.toFixed(2)}\nputt ${puttMode ? tuning.puttCap : 'off'} disc ${tuning.discScale.toFixed(2)}`)
     } else hud.setDebugReadout('')
-    world.render()
+    world.render(dt)
     requestAnimationFrame(tick)
   }
 
@@ -542,6 +533,8 @@ export function startGame(): void {
         timing: 'Sweet Spot',
         reach: 1,
         pullDuration: 0.22,
+        swingSpeed: 2.8,
+        directionErrorDeg: 0,
         samples: [
           { x: 200, y: guideY(), t: 0 },
           { x: 420, y: guideY(), t: 200 },

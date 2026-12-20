@@ -9,14 +9,18 @@ export type ThrowPose = {
   hyzerDeg: number
   noseDeg: number
   follow: number
+  putt?: boolean
 }
+
+const MODEL_SCALE = 3.28
+const RELEASE_FRAME = 13
+const RELEASE_CLIP_FRAMES = 45
 
 export function createGolfer(): {
   group: THREE.Group
   setDiscLook: (disc: Disc) => void
   setThrowPose: (pose: ThrowPose) => void
   update: (dt: number) => void
-  playClip: (name: 'idle' | 'throw' | 'putt', time01?: number) => boolean
 } {
   const group = new THREE.Group()
   group.name = 'golfer'
@@ -24,113 +28,144 @@ export function createGolfer(): {
   let mixer: THREE.AnimationMixer | null = null
   const clips = new Map<string, THREE.AnimationAction>()
   let activeClip = ''
-  const bones = new Map<string, THREE.Bone>()
-  const bind = new Map<string, THREE.Quaternion>()
+  let pose: ThrowPose = { phase: 'idle', reach: 0, pull: 0, hyzerDeg: 0, noseDeg: 0, follow: 0 }
+  let releaseTime = 0
+  let discLook: Disc | null = null
+  let root: THREE.Object3D | null = null
 
   const loader = new GLTFLoader()
   loader.load(`${import.meta.env.BASE_URL}golfer.glb`, (gltf) => {
     const model = gltf.scene
+    model.scale.setScalar(MODEL_SCALE)
+    // Blender +Y forward exports to glTF -Z; the tee camera looks down +Z, so turn the golfer to face the fairway.
+    model.rotation.y = Math.PI
     model.traverse((child) => {
+      if (child.name === 'Icosphere') child.visible = false
       if (child instanceof THREE.Mesh) {
         child.castShadow = true
         child.receiveShadow = true
+        const materials = Array.isArray(child.material) ? child.material : [child.material]
+        for (const material of materials) {
+          if (material instanceof THREE.MeshStandardMaterial) {
+            material.roughness = Math.min(material.roughness, 0.62)
+            material.metalness = 0
+          }
+        }
       }
     })
     group.add(model)
-    heldDisc = model.getObjectByName('heldDisc') ?? null
-    model.traverse((child) => {
-      if ((child as THREE.Bone).isBone) {
-        bones.set(child.name, child as THREE.Bone)
-        bind.set(child.name, child.quaternion.clone())
-      }
-    })
+    heldDisc = model.getObjectByName('HeldDisc') ?? model.getObjectByName('heldDisc') ?? null
+    root = model.getObjectByName('Root') ?? null
+    if (discLook) paintDisc(discLook)
     mixer = new THREE.AnimationMixer(model)
     for (const clip of gltf.animations) {
-      const key = clip.name.trim().toLowerCase()
-      if (key === 'idle' || key === 'throw' || key === 'putt') {
-        clips.set(key, mixer.clipAction(clip))
-      }
+      const key = clip.name.split('_')[0]
+      clips.set(key, mixer.clipAction(clip))
     }
   })
 
-  const playClip = (name: 'idle' | 'throw' | 'putt', time01 = 0) => {
-    const action = clips.get(name)
-    if (!action || !mixer) return false
+  const paintDisc = (disc: Disc) => {
+    if (!heldDisc) return
+    heldDisc.traverse((child) => {
+      if (!(child instanceof THREE.Mesh)) return
+      const materials = Array.isArray(child.material) ? child.material : [child.material]
+      for (const material of materials) {
+        if (material instanceof THREE.MeshStandardMaterial || material instanceof THREE.MeshLambertMaterial) {
+          material.color.set(disc.color)
+        }
+      }
+    })
+  }
+
+  const flipTurn = (amount: number) => {
+    if (!root || amount <= 0) return
+    const euler = new THREE.Euler().setFromQuaternion(root.quaternion, 'YXZ')
+    euler.y *= 1 - 2 * amount
+    root.quaternion.setFromEuler(euler)
+    root.updateMatrixWorld(true)
+  }
+
+  const actionFor = (name: string) => clips.get(name) ?? null
+
+  const play = (name: string, time: number | null, loop: boolean) => {
+    const action = actionFor(name)
+    if (!action || !mixer) return
     if (activeClip !== name) {
       clips.forEach((item) => item.stop())
-      action.reset().play()
+      action.reset()
+      action.setLoop(loop ? THREE.LoopRepeat : THREE.LoopOnce, loop ? Infinity : 1)
+      action.clampWhenFinished = !loop
+      action.play()
       activeClip = name
     }
-    action.paused = true
-    action.time = Math.max(0, Math.min(1, time01)) * Math.max(0.001, action.getClip().duration)
-    mixer.update(0)
-    return true
+    if (time === null) {
+      action.paused = false
+    } else {
+      action.paused = true
+      action.time = Math.max(0, Math.min(action.getClip().duration, time))
+      mixer.update(0)
+    }
   }
 
-  const setThrowPose = (pose: ThrowPose) => {
-    const clipName = pose.phase === 'idle' ? 'idle' : 'throw'
-    const clipTime = pose.phase === 'idle' ? 0 : pose.phase === 'reach' ? pose.reach * 0.45 : pose.phase === 'pull' ? 0.45 + pose.pull * 0.35 : 0.8 + pose.follow * 0.2
-    if (playClip(clipName, clipTime)) {
-      if (heldDisc) heldDisc.visible = pose.phase !== 'follow'
-      return
-    }
-    for (const [name, bone] of bones) {
-      const rest = bind.get(name)
-      if (rest) bone.quaternion.copy(rest)
-    }
-    const reach = clamp(pose.reach, 0, 1)
-    const pull = clamp(pose.pull, 0, 1)
-    const follow = clamp(pose.follow, 0, 1)
-    if (pose.phase === 'reach' || pose.phase === 'pull') {
-      const coil = pose.phase === 'reach' ? reach : 1 - pull
-      turn('hips', 0, -0.9 * coil, 0)
-      turn('spine', 0.1 * coil, -0.6 * coil, (pose.hyzerDeg * Math.PI) / 180 * 0.25)
-      turn('upper_armR', -1.1 * coil, -0.3 * coil, -0.8 * coil)
-      turn('forearmR', -0.2 * coil, 0, 0)
-      turn('thighL', 0.55 * coil, -0.45 * coil, 0)
-      turn('thighR', -0.25 * coil, 0, 0)
-    }
-    if (pose.phase === 'pull') {
-      turn('upper_armR', 0.8 * pull, 0.7 * pull, 0.4 * pull)
-      turn('forearmR', -0.8 * (1 - pull), 0, 0)
-      turn('hips', 0, 0.8 * pull, 0)
-    }
-    if (pose.phase === 'follow') {
-      turn('hips', 0, 1.1 * follow, 0)
-      turn('spine', 0, 0.6 * follow, 0)
-      turn('upper_armR', 0.7 * follow, 1.0 * follow, 0.8 * follow)
-      turn('thighL', 0.8 * follow, 0, 0)
-    }
-    group.rotation.z = (pose.hyzerDeg * Math.PI) / 180 * 0.12
-    if (heldDisc) heldDisc.visible = pose.phase !== 'follow'
+  const setThrowPose = (next: ThrowPose) => {
+    if (next.phase === 'follow' && pose.phase !== 'follow') releaseTime = 0
+    pose = next
+    applyPose(0)
   }
 
-  const turn = (name: string, x: number, y: number, z: number) => {
-    const bone = bones.get(name) ?? bones.get(name.replace('R', '.R').replace('L', '.L'))
-    if (!bone) return
-    bone.rotateX(x)
-    bone.rotateY(y)
-    bone.rotateZ(z)
+  const applyPose = (dt: number) => {
+    if (!mixer) return
+    const putt = Boolean(pose.putt)
+    if (pose.phase === 'idle') {
+      play('Idle', null, true)
+      if (heldDisc) heldDisc.visible = true
+    } else if (pose.phase === 'reach' || pose.phase === 'pull') {
+      if (putt) {
+        const clip = actionFor('Putt')
+        const duration = clip?.getClip().duration ?? 1
+        const u = pose.phase === 'reach' ? pose.reach * 0.45 : 0.45 + pose.pull * 0.2
+        play('Putt', duration * Math.min(0.7, u), false)
+      } else {
+        const clip = actionFor('ThrowRunUp')
+        const duration = clip?.getClip().duration ?? 1
+        const u = pose.phase === 'reach' ? clamp(pose.reach, 0, 1) : 1
+        play('ThrowRunUp', duration * u, false)
+      }
+      if (heldDisc) heldDisc.visible = true
+      if (!putt) flipTurn(1)
+    } else if (pose.phase === 'follow') {
+      releaseTime += dt
+      if (putt) {
+        const clip = actionFor('Putt')
+        const duration = clip?.getClip().duration ?? 1
+        const clipTime = Math.min(duration, duration * 0.55 + releaseTime)
+        play('Putt', clipTime, false)
+        // Putt release is frame 33 of 60. Hide the hand disc as soon as the flying disc appears.
+        if (heldDisc) heldDisc.visible = clipTime < duration * (33 / 60)
+      } else {
+        const clip = actionFor('ThrowRelease')
+        const duration = clip?.getClip().duration ?? 1
+        play('ThrowRelease', Math.min(duration, releaseTime), false)
+        const releaseAt = duration * (RELEASE_FRAME / RELEASE_CLIP_FRAMES)
+        if (heldDisc) heldDisc.visible = releaseTime < releaseAt
+        // Reachback starts turned the RHBH way, then the release opens back toward the target.
+        flipTurn(clamp(1 - releaseTime / Math.max(0.001, releaseAt), 0, 1))
+      }
+    }
+    if (pose.phase === 'idle') mixer.update(dt)
   }
 
   return {
     group,
     setDiscLook: (disc) => {
-      if (!heldDisc) return
-      heldDisc.traverse((child) => {
-        if (child instanceof THREE.Mesh) {
-          const material = child.material
-          if (material instanceof THREE.MeshStandardMaterial || material instanceof THREE.MeshLambertMaterial) {
-            material.color.set(disc.color)
-          }
-        }
-      })
+      discLook = disc
+      paintDisc(disc)
     },
     setThrowPose,
-    update: () => {
-      mixer?.update(0)
+    update: (dt) => {
+      if (pose.phase === 'idle') mixer?.update(dt)
+      else if (pose.phase === 'follow') applyPose(dt)
     },
-    playClip,
   }
 }
 

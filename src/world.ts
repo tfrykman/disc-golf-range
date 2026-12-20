@@ -43,7 +43,7 @@ export type World = {
   updatePin: (dt: number) => void
   celebrateCatch: (label: string) => void
   updateCatch: (dt: number) => void
-  render: () => void
+  render: (dt?: number) => void
 }
 
 export function createWorld(canvas: HTMLCanvasElement): World {
@@ -302,8 +302,8 @@ export function createWorld(canvas: HTMLCanvasElement): World {
     updatePin,
     celebrateCatch,
     updateCatch,
-    render: () => {
-      golfer.update(1 / 60)
+    render: (dt = 1 / 60) => {
+      golfer.update(dt)
       renderer.render(scene, camera)
     },
   }

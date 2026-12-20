@@ -14,6 +14,8 @@ export type Release = {
   aimDeg: number
   grip: GripKind
   launchHeightFt: number
+  /** Degrees off the aim line at release. Negative is left, positive is right. */
+  directionErrorDeg?: number
 }
 
 export type GripKind = 'loose' | 'neutral' | 'tight' | 'griplock'
@@ -75,12 +77,9 @@ export function gripFromTaps(taps: number): GripKind {
   return 'griplock'
 }
 
-export function spinForGrip(disc: Disc, power: number, grip: GripKind): number {
-  const base = 620 + disc.speed * 38 + power * 280
-  if (grip === 'loose') return base * 0.72
-  if (grip === 'tight') return base * 1.22
-  if (grip === 'griplock') return base * 1.34
-  return base
+export function spinForGrip(disc: Disc, power: number, _grip: GripKind): number {
+  // Grip no longer changes spin, so swing speed cannot reshape the flight.
+  return 620 + disc.speed * 38 + power * 280
 }
 
 function clamp(value: number, min: number, max: number): number {
@@ -175,10 +174,10 @@ function simulateFlightAtSpeed(disc: Disc, release: Release, wind: Wind, speedMp
   let vy = Math.sin(launch) * speed0
   let vz = Math.cos(aim) * Math.cos(launch) * speed0
 
-  if (release.grip === 'griplock') {
-    const pull = (10 * Math.PI) / 180
-    const hx = vx * Math.cos(pull) + vz * Math.sin(pull)
-    const hz = -vx * Math.sin(pull) + vz * Math.cos(pull)
+  const directionError = ((release.directionErrorDeg ?? 0) * Math.PI) / 180
+  if (directionError !== 0) {
+    const hx = vx * Math.cos(directionError) + vz * Math.sin(directionError)
+    const hz = -vx * Math.sin(directionError) + vz * Math.cos(directionError)
     vx = hx
     vz = hz
   }

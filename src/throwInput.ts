@@ -15,6 +15,10 @@ export type ThrowResult = {
   timing: 'Fast' | 'Sweet Spot' | 'Slow'
   reach: number
   pullDuration: number
+  /** Pull-lengths per second, independent of screen size. */
+  swingSpeed: number
+  /** Degrees off aim at release. Negative is left, positive is right. */
+  directionErrorDeg: number
   samples: ThrowSample[]
   guideY: number
 }
@@ -131,7 +135,10 @@ export class ThrowInput {
 
     const hyzerDeg = hyzerFromHeight(this.peakY, this.startY)
     const noseDeg = noseFromHeight(this.lastY, this.startY)
-    const grip = gripFromSwingSpeed(pullDx / pullDuration)
+    const pullBack = Math.max(1, this.peakX - this.startX)
+    const swingSpeed = (pullDx / pullBack) / pullDuration
+    const grip = gripFromSwingSpeed(swingSpeed)
+    const directionErrorDeg = releaseDirectionError(swingSpeed)
     const maxMph = 47 + disc.speed * 1.65
     const minMph = 34 + disc.speed * 0.85
     const speedMph = minMph + (maxMph - minMph) * power
@@ -148,6 +155,8 @@ export class ThrowInput {
       timing,
       reach: this.reach,
       pullDuration,
+      swingSpeed,
+      directionErrorDeg,
       samples: this.samples.slice(),
       guideY: this.guideY,
     }
@@ -201,12 +210,41 @@ export function noseFromHeight(y: number, startY: number): number {
   return clamp((startY - y) * NOSE_SENSITIVITY, -16, 18)
 }
 
-/** Pull-through speed sets grip. Faster swings tighten the grip. */
-export function gripFromSwingSpeed(pxPerSec: number): GripKind {
-  if (pxPerSec < 700) return 'loose'
-  if (pxPerSec < 1500) return 'neutral'
-  if (pxPerSec < 2400) return 'tight'
+/** Sweet-spot swing, in pull-lengths per second. A full return in about 0.36s lands here. */
+export const SWING_SWEET = 2.8
+/** Zero-error window around the sweet spot. Narrower than the old pixel-speed bands. */
+export const SWING_SWEET_BAND = 0.15
+/** At or below this speed the release is a full 45° push to the left. */
+export const SWING_SLOW_EXTREME = 1
+/** At or above this speed the release is a full 45° griplock pull to the right. */
+export const SWING_FAST_EXTREME = 5.4
+export const SWING_MAX_ERROR_DEG = 45
+
+/** Pull-through speed sets grip. Speed is pull-lengths per second, so phones and desktops match. */
+export function gripFromSwingSpeed(swingSpeed: number): GripKind {
+  if (swingSpeed < SWING_SWEET - SWING_SWEET_BAND) return 'loose'
+  if (swingSpeed <= SWING_SWEET + SWING_SWEET_BAND) return 'neutral'
+  if (swingSpeed < SWING_FAST_EXTREME) return 'tight'
   return 'griplock'
+}
+
+/** Slow swings push left, fast swings pull right, and the sweet spot stays on the aim line. */
+export function releaseDirectionError(swingSpeed: number): number {
+  const slowEdge = SWING_SWEET - SWING_SWEET_BAND
+  const fastEdge = SWING_SWEET + SWING_SWEET_BAND
+  if (swingSpeed >= slowEdge && swingSpeed <= fastEdge) return 0
+  if (swingSpeed < slowEdge) {
+    const t = clamp((slowEdge - swingSpeed) / (slowEdge - SWING_SLOW_EXTREME), 0, 1)
+    return -SWING_MAX_ERROR_DEG * t
+  }
+  const t = clamp((swingSpeed - fastEdge) / (SWING_FAST_EXTREME - fastEdge), 0, 1)
+  return SWING_MAX_ERROR_DEG * t
+}
+
+export function releaseErrorLabel(deg: number): string {
+  if (Math.abs(deg) < 0.5) return '0°'
+  const amount = Math.abs(deg).toFixed(0)
+  return deg < 0 ? `${amount}° left` : `${amount}° right`
 }
 
 export function hyzerLabel(deg: number): string {

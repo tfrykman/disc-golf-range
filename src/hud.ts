@@ -1,6 +1,7 @@
 import { DISCS, approxDistanceLabel, flightLabel, type Disc } from './discs.ts'
 import { CIRCLE_BASKETS, TARGETS } from './score.ts'
 import { windLabel, type FlightResult, type Wind } from './physics.ts'
+import { releaseErrorLabel } from './throwInput.ts'
 import type { ThrowResult } from './throwInput.ts'
 import { hyzerLabel, noseLabel } from './throwInput.ts'
 
@@ -43,7 +44,6 @@ export type Hud = {
   openBag: (open: boolean) => void
   hideHelp: () => void
   onDisc: (fn: (id: string) => void) => void
-  onWind: (fn: (action: string) => void) => void
   onAim: (fn: (dir: number) => void) => void
   onMode: (fn: (mode: PlayMode) => void) => void
   onReset: (fn: () => void) => void
@@ -60,7 +60,7 @@ export function createHud(root: HTMLElement): Hud {
     </div>
     <div class="wind-readout" id="wind-readout" aria-label="Wind">
       <div class="wind-circle"><span class="wind-arrow" id="wind-arrow">↑</span></div>
-      <div class="wind-strength" id="wind-strength">Calm</div>
+      <div class="wind-strength" id="wind-strength">0 mph</div>
     </div>
     <div class="callout" id="callout"></div>
     <div class="card telemetry" id="telemetry">
@@ -91,14 +91,6 @@ export function createHud(root: HTMLElement): Hud {
         <button type="button" id="stats-btn">Stats</button>
         <button type="button" id="more-btn" aria-label="More">•••</button>
       </div>
-      <div class="wind-controls">
-        <button type="button" data-wind="calm">Calm</button>
-        <button type="button" data-wind="random">Random</button>
-        <button type="button" data-wind="slower">−</button>
-        <button type="button" data-wind="faster">+</button>
-        <button type="button" data-wind="left">Dir L</button>
-        <button type="button" data-wind="right">Dir R</button>
-      </div>
       <button type="button" class="desktop-aim" data-aim="-1">Aim L</button>
       <button type="button" class="desktop-aim" data-aim="1">Aim R</button>
       <div class="more-menu" id="more-menu">
@@ -115,7 +107,7 @@ export function createHud(root: HTMLElement): Hud {
       <ul>
         <li>Reach back above your starting height for hyzer, below it for anhyzer.</li>
         <li>Finish the downswing above your starting height for nose up, below it for nose down.</li>
-        <li>Pull-back distance sets power. Swing speed sets grip.</li>
+        <li>Pull-back distance sets power. A slow swing pushes left and a fast swing pulls right. The sweet spot starts on your aim line.</li>
       </ul>
       <button type="button" id="help-close">Step up to the tee</button>
     </div>
@@ -163,7 +155,6 @@ export function createHud(root: HTMLElement): Hud {
   let selectedId = DISCS[0].id
   let playMode: PlayMode = 'range'
   let discHandler: (id: string) => void = () => {}
-  let windHandler: (action: string) => void = () => {}
   let aimHandler: (dir: number) => void = () => {}
   let modeHandler: (mode: PlayMode) => void = () => {}
   let resetHandler: () => void = () => {}
@@ -191,9 +182,6 @@ export function createHud(root: HTMLElement): Hud {
       discHandler(item.dataset.disc)
       root.querySelector('#bag')!.classList.remove('open')
     }
-  })
-  root.querySelectorAll<HTMLButtonElement>('[data-wind]').forEach((button) => {
-    button.addEventListener('click', () => windHandler(button.dataset.wind ?? ''))
   })
   root.querySelectorAll<HTMLButtonElement>('[data-aim]').forEach((button) => {
     button.addEventListener('pointerdown', (event) => {
@@ -251,7 +239,7 @@ export function createHud(root: HTMLElement): Hud {
     const going = (wind.fromDeg + 180) % 360
     arrow.style.transform = `rotate(${going}deg)`
     arrow.textContent = '↑'
-    const strength = wind.speedMph < 0.4 ? 'Calm' : `${Math.round(wind.speedMph)} mph`
+    const strength = `${Math.round(wind.speedMph)} mph`
     root.querySelector('#wind-strength')!.textContent = strength
     root.querySelector('#wind-readout')!.setAttribute('aria-label', windLabel(wind))
   }
@@ -279,6 +267,7 @@ export function createHud(root: HTMLElement): Hud {
       ['Nose', noseLabel(release.noseDeg)],
       ['Timing', release.timing],
       ['Grip', release.grip],
+      ['Release', releaseErrorLabel(release.directionErrorDeg ?? 0)],
       ['Offline', offlineLabel],
     ]
     root.querySelector('#stats')!.innerHTML = rows.map(([k, v]) => `<div class="stat"><span class="k">${k}</span><span class="v">${v}</span></div>`).join('')
@@ -405,7 +394,6 @@ export function createHud(root: HTMLElement): Hud {
     openBag: (open) => root.querySelector('#bag')!.classList.toggle('open', open),
     hideHelp: () => root.querySelector('#help')?.remove(),
     onDisc: (fn) => { discHandler = fn },
-    onWind: (fn) => { windHandler = fn },
     onAim: (fn) => { aimHandler = fn },
     onMode: (fn) => { modeHandler = fn },
     setRound,
