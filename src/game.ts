@@ -1,13 +1,14 @@
 import * as THREE from 'three'
 import { discById, type Disc } from './discs.ts'
 import { createHud, type PlayMode } from './hud.ts'
-import { simulateFlight, type FlightResult, type FlightSample, type Wind } from './physics.ts'
+import { gripFromTaps, simulateFlight, type FlightResult, type FlightSample, type Wind } from './physics.ts'
 import { ThrowInput, type ThrowResult } from './throwInput.ts'
 import { CIRCLE_BASKETS, scoreCircleLanding, scoreLanding, SHOTS_PER_ROUND, TARGETS } from './score.ts'
 import { applyBasketCatch, findBasketCatch } from './catch.ts'
 import { createWorld } from './world.ts'
-import { hyzerLabel } from './throwInput.ts'
-
+import { hyzerLabel, setHyzerSensitivity, setNoseSensitivity } from './throwInput.ts'
+import { startMaxDistanceFt } from './discs.ts'
+import { tuning } from './tuning.ts'
 type Mode = 'tee' | 'flight' | 'linger'
 
 export function startGame(): void {
@@ -40,7 +41,11 @@ export function startGame(): void {
   const touches = new Map<number, { x: number; y: number }>()
   let aiming = false
   let aimLastX = 0
+  let pinchStart = 0
+  let pinchZoom = 1
+  let gestureMode: 'aim' | 'zoom' | null = null
   let caughtLabel: string | null = null
+  let puttMode = false
 
   hud.setDisc(disc)
   hud.setWind(wind)
@@ -100,7 +105,7 @@ export function startGame(): void {
   const launch = (shot: ThrowResult) => {
     hud.hideHelp()
     release = shot
-    const simulated = simulateFlight(disc, {
+    let simulated = simulateFlight(disc, {
       speedMph: shot.speedMph,
       hyzerDeg: shot.hyzerDeg,
       noseDeg: shot.noseDeg,
@@ -109,6 +114,9 @@ export function startGame(): void {
       grip: shot.grip,
       launchHeightFt: 4.2,
     }, wind)
+    if (playMode === 'circle' && puttMode) {
+      simulated = scaleFlight(simulated, tuning.puttCap / Math.max(1, startMaxDistanceFt(disc)))
+    }
     const caught = findBasketCatch(simulated.samples, basketsForMode())
     caughtLabel = caught?.label ?? null
     result = caught ? applyBasketCatch(simulated, caught) : simulated
@@ -201,6 +209,7 @@ export function startGame(): void {
 
   const setPlayMode = (next: PlayMode) => {
     playMode = next
+    puttMode = next === 'circle'
     aimDeg = 0
     hud.setPlayMode(playMode)
     world.setPlayMode(playMode)
@@ -209,6 +218,29 @@ export function startGame(): void {
 
   hud.onDisc(selectDisc)
   hud.onReset(() => resetToTee())
+  hud.onDebug((key, value) => {
+    const num = Number(value)
+    if (key === 'dbg-wind') wind = { ...wind, speedMph: num }
+    if (key === 'dbg-wind-dir') wind = { ...wind, fromDeg: num }
+    if (key === 'dbg-hyzer') setHyzerSensitivity(num)
+    if (key === 'dbg-nose') setNoseSensitivity(num)
+    if (key === 'dbg-tap') tuning.tapWindowMs = num
+    if (key === 'dbg-putter') tuning.putterCap = num
+    if (key === 'dbg-mid') tuning.midCap = num
+    if (key === 'dbg-fairway') tuning.fairwayCap = num
+    if (key === 'dbg-distance') tuning.distanceCap = num
+    if (key === 'dbg-high') tuning.highSpeedCap = num
+    if (key === 'dbg-putt') tuning.puttCap = num
+    if (key === 'dbg-disc') world.setDiscScale(num)
+    if (key === 'dbg-zoom') {
+      world.setZoom(num)
+      world.placeTeeCamera()
+    }
+    if (key === 'dbg-disc-choice') selectDisc(value)
+    if (key === 'dbg-tapping') tuning.tapping = value === 'true'
+    if (key === 'dbg-overlay') tuning.debugOverlay = value === 'true'
+    hud.setWind(wind)
+  })
   hud.onPlayAgain(() => startNewRound())
   hud.onMode(setPlayMode)
   hud.onAim((dir) => {
@@ -234,7 +266,7 @@ export function startGame(): void {
     if (bagOpen() || helpOpen()) return true
     const el = target instanceof Element ? target : null
     if (!el) return false
-    return Boolean(el.closest('button, .card, .bag, .help, .wind-controls, .thumb-bar, .bag-panel, .bag-item, .minimap-wrap'))
+    return Boolean(el.closest('button, .card, .bag, .help, .wind-controls, .thumb-bar, .bag-panel, .bag-item, .minimap-wrap, .debug-panel'))
   }
 
   const startSwing = (y: number, pointerId: number, source: 'mouse' | 'touch') => {
@@ -254,6 +286,7 @@ export function startGame(): void {
 
   const finishSwing = () => {
     const shot = input.release(disc, performance.now(), window.innerWidth)
+    if (shot && tuning.tapping && shot.taps > 0) shot.grip = gripFromTaps(shot.taps)
     hud.setSwingArmed(false)
     if (shot) launch(shot)
     else {
@@ -281,6 +314,10 @@ export function startGame(): void {
     aiming = true
     const xs = [...touches.values()].map((point) => point.x)
     aimLastX = xs.reduce((sum, x) => sum + x, 0) / Math.max(1, xs.length)
+    const points = [...touches.values()]
+    pinchStart = points.length >= 2 ? Math.hypot(points[0].x - points[1].x, points[0].y - points[1].y) : 0
+    pinchZoom = tuning.zoom
+    gestureMode = null
   }
 
   canvas.addEventListener('pointerdown', (event) => {
@@ -290,6 +327,10 @@ export function startGame(): void {
         beginAim()
         return
       }
+    }
+    if (tuning.tapping && input.active && input.phase === 'pull') {
+      input.addGripTap()
+      return
     }
     if (!canStartSwing(event)) return
     const source = event.pointerType === 'mouse' ? 'mouse' : 'touch'
@@ -304,13 +345,28 @@ export function startGame(): void {
       touches.set(event.pointerId, { x: event.clientX, y: event.clientY })
     }
     if (aiming && touches.size >= 2) {
-      const xs = [...touches.values()].map((point) => point.x)
-      const mid = xs.reduce((sum, x) => sum + x, 0) / xs.length
-      const dx = mid - aimLastX
-      aimLastX = mid
-      aimDeg = wrapAim(aimDeg + dx * 0.08)
-      world.setAim(aimDeg)
-      world.placeTeeCamera()
+      const points = [...touches.values()]
+      const mid = points.reduce((sum, point) => sum + point.x, 0) / points.length
+      const dist = Math.hypot(points[0].x - points[1].x, points[0].y - points[1].y)
+      if (gestureMode === null && pinchStart > 0) {
+        const pinchDelta = Math.abs(dist - pinchStart)
+        const aimDelta = Math.abs(mid - aimLastX)
+        if (pinchDelta > 12 && pinchDelta > aimDelta) gestureMode = 'zoom'
+        else if (aimDelta > 8) gestureMode = 'aim'
+      }
+      if (gestureMode === 'zoom' && pinchStart > 0) {
+        // Pinch together zooms out; spread zooms in. Current view is the closest zoom.
+        const next = pinchZoom * (pinchStart / Math.max(24, dist))
+        tuning.zoom = Math.max(1, Math.min(3, next))
+        world.setZoom(tuning.zoom)
+        world.placeTeeCamera()
+      } else {
+        const dx = mid - aimLastX
+        aimLastX = mid
+        aimDeg = wrapAim(aimDeg + dx * 0.08)
+        world.setAim(aimDeg)
+        world.placeTeeCamera()
+      }
       return
     }
     if (!input.active) return
@@ -319,7 +375,6 @@ export function startGame(): void {
     input.move(event.clientX, event.clientY, performance.now(), window.innerWidth)
     syncSwingUi(event.clientX, event.clientY)
     if (input.crossedReleaseLine()) finishSwing()
-    else if (input.shouldAbortMouse()) cancelSwing()
   }
 
   window.addEventListener('pointermove', trackPointer)
@@ -327,13 +382,15 @@ export function startGame(): void {
   const endPointer = (event: PointerEvent) => {
     if (event.pointerType === 'touch') touches.delete(event.pointerId)
     if (aiming) {
-      if (touches.size < 2) aiming = false
+      if (touches.size < 2) {
+        aiming = false
+        gestureMode = null
+      }
       return
     }
-    if (event.pointerType === 'mouse') return
-    if (!input.active || event.pointerId !== input.pointer) return
-    if (input.crossedReleaseLine()) finishSwing()
-    else cancelSwing()
+    if (!input.active) return
+    if (event.pointerType !== 'mouse' && event.pointerId !== input.pointer) return
+    finishSwing()
   }
   canvas.addEventListener('pointerup', endPointer)
   canvas.addEventListener('pointercancel', endPointer)
@@ -453,6 +510,9 @@ export function startGame(): void {
       world.updateCatch(dt)
     }
 
+    if (tuning.debugOverlay) {
+      hud.setDebugReadout(`zoom ${tuning.zoom.toFixed(2)}\nwind ${wind.speedMph} from ${wind.fromDeg}\nhyzer ${tuning.hyzerSensitivity.toFixed(2)} nose ${tuning.noseSensitivity.toFixed(2)}\nputt ${puttMode ? tuning.puttCap : 'off'} disc ${tuning.discScale.toFixed(2)}`)
+    } else hud.setDebugReadout('')
     world.render()
     requestAnimationFrame(tick)
   }
@@ -515,6 +575,19 @@ function playCatchSound() {
     osc.stop(now + i * 0.03 + 0.14)
   }
   window.setTimeout(() => ctx.close(), 600)
+}
+
+function scaleFlight(result: FlightResult, factor: number): FlightResult {
+  const scale = Math.max(0.05, factor)
+  const samples = result.samples.map((sample) => ({ ...sample, x: sample.x * scale, z: sample.z * scale }))
+  return {
+    ...result,
+    samples,
+    carryFt: result.carryFt * scale,
+    totalFt: result.totalFt * scale,
+    offlineFt: result.offlineFt * scale,
+    landed: { ...result.landed, x: result.landed.x * scale, z: result.landed.z * scale },
+  }
 }
 
 function clamp(value: number, min: number, max: number): number {

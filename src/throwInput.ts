@@ -1,5 +1,6 @@
 import { spinForGrip, timingLabel, type GripKind } from './physics.ts'
 import type { Disc } from './discs.ts'
+import { tuning } from './tuning.ts'
 
 export type ThrowSample = { x: number; y: number; t: number }
 
@@ -21,8 +22,18 @@ export type ThrowResult = {
 type Phase = 'idle' | 'reach' | 'pull'
 export type ThrowSource = 'mouse' | 'touch'
 
-export const HYZER_SENSITIVITY = 1.44
-export const NOSE_SENSITIVITY = 0.56
+export let HYZER_SENSITIVITY = 1.44
+export let NOSE_SENSITIVITY = 0.56
+
+export function setHyzerSensitivity(value: number): void {
+  HYZER_SENSITIVITY = value
+  tuning.hyzerSensitivity = value
+}
+
+export function setNoseSensitivity(value: number): void {
+  NOSE_SENSITIVITY = value
+  tuning.noseSensitivity = value
+}
 
 export class ThrowInput {
   phase: Phase = 'idle'
@@ -83,7 +94,7 @@ export class ThrowInput {
         this.peakT = now
       }
       this.reach = clamp((this.peakX - this.startX) / fullReach, 0, 1.15)
-      if (this.peakX - x > 18 && this.peakX - this.startX > 36) {
+      if (this.peakX - x > 4 && this.peakX - this.startX > 2) {
         this.phase = 'pull'
       }
     } else if (x > this.peakX + 6) {
@@ -109,19 +120,14 @@ export class ThrowInput {
   }
 
   release(disc: Disc, now: number, _width: number): ThrowResult | null {
-    if (this.phase !== 'pull') {
+    if (this.phase === 'idle') {
       this.cancel()
       return null
     }
-    const pullDx = this.peakX - this.lastX
-    if (pullDx < 36 || this.reach < 0.12) {
-      this.cancel()
-      return null
-    }
-
+    const pullDx = Math.max(0, this.peakX - this.lastX)
     const pullDuration = Math.max(0.05, (now - this.peakT) / 1000)
     const timing = timingLabel(pullDuration)
-    const power = clamp(this.reach, 0.18, 1)
+    const power = clamp(Math.max(this.reach, 0.12), 0.12, 1)
 
     const hyzerDeg = hyzerFromHeight(this.peakY, this.startY)
     const noseDeg = noseFromHeight(this.lastY, this.startY)
@@ -171,11 +177,11 @@ export class ThrowInput {
   }
 
   crossedReleaseLine(): boolean {
-    return this.phase === 'pull' && this.lastX <= this.startX + 8 && this.peakX - this.startX >= 48 && this.reach >= 0.18
+    return this.phase !== 'idle' && this.lastX <= this.startX + 8 && this.peakX - this.startX >= 4
   }
 
   shouldAbortMouse(): boolean {
-    return this.source === 'mouse' && this.lastX < this.startX - 18 && this.peakX - this.startX < 48
+    return false
   }
 
   barFillPx(trackWidth: number): number {

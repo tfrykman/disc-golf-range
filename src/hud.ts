@@ -47,6 +47,8 @@ export type Hud = {
   onAim: (fn: (dir: number) => void) => void
   onMode: (fn: (mode: PlayMode) => void) => void
   onReset: (fn: () => void) => void
+  onDebug: (fn: (key: string, value: string) => void) => void
+  setDebugReadout: (text: string) => void
 }
 
 export function createHud(root: HTMLElement): Hud {
@@ -94,6 +96,7 @@ export function createHud(root: HTMLElement): Hud {
       <button type="button" id="map-btn" aria-label="Map">Map</button>
       <button type="button" id="stats-btn">Stats</button>
       <button type="button" id="reset-btn">Reset</button>
+      <button type="button" id="debug-btn">Debug</button>
       <div class="last-shot" id="last-shot">Throw to score</div>
     </div>
     <div class="card minimap-wrap" id="minimap-wrap"><canvas id="minimap" width="102" height="210"></canvas></div>
@@ -108,6 +111,29 @@ export function createHud(root: HTMLElement): Hud {
       </ul>
       <button type="button" id="help-close">Step up to the tee</button>
     </div>
+    <div class="card debug-panel" id="debug-panel">
+      <h2>Debug</h2>
+      <label>Wind mph <input id="dbg-wind" type="range" min="0" max="24" step="1" value="0" /></label>
+      <label>Wind from <input id="dbg-wind-dir" type="range" min="0" max="359" step="1" value="0" /></label>
+      <label>Hyzer sensitivity <input id="dbg-hyzer" type="range" min="0.4" max="3" step="0.02" value="1.44" /></label>
+      <label>Nose sensitivity <input id="dbg-nose" type="range" min="0.14" max="1.2" step="0.02" value="0.56" /></label>
+      <label>Tap window ms <input id="dbg-tap" type="range" min="120" max="600" step="10" value="280" /></label>
+      <label>Putter cap <input id="dbg-putter" type="range" min="80" max="250" step="1" value="149" /></label>
+      <label>Mid cap <input id="dbg-mid" type="range" min="90" max="300" step="1" value="179" /></label>
+      <label>Fairway cap <input id="dbg-fairway" type="range" min="110" max="375" step="1" value="223" /></label>
+      <label>Distance cap <input id="dbg-distance" type="range" min="120" max="425" step="1" value="253" /></label>
+      <label>High-speed cap <input id="dbg-high" type="range" min="130" max="450" step="1" value="268" /></label>
+      <label>Putt cap <input id="dbg-putt" type="range" min="30" max="120" step="1" value="75" /></label>
+      <label>Disc size <input id="dbg-disc" type="range" min="0.8" max="3" step="0.05" value="1.89" /></label>
+      <label>Zoom <input id="dbg-zoom" type="range" min="1" max="3" step="0.05" value="1" /></label>
+      <label>Disc
+        <select id="dbg-disc-choice"></select>
+      </label>
+      <label><input id="dbg-tapping" type="checkbox" /> Tapping</label>
+      <label><input id="dbg-overlay" type="checkbox" /> Debug overlay</label>
+      <button type="button" id="debug-close">Close</button>
+    </div>
+    <div class="debug-overlay" id="debug-overlay"></div>
     <div class="bag" id="bag">
       <div class="card bag-panel">
         <h2>Disc bag</h2>
@@ -133,6 +159,7 @@ export function createHud(root: HTMLElement): Hud {
   let aimHandler: (dir: number) => void = () => {}
   let modeHandler: (mode: PlayMode) => void = () => {}
   let resetHandler: () => void = () => {}
+  let debugHandler: (key: string, value: string) => void = () => {}
   let playAgainHandler: () => void = () => {}
 
   const bagGrid = root.querySelector('#bag-grid')!
@@ -170,6 +197,17 @@ export function createHud(root: HTMLElement): Hud {
     button.addEventListener('click', () => modeHandler((button.dataset.mode as PlayMode) ?? 'range'))
   })
   root.querySelector('#reset-btn')!.addEventListener('click', () => resetHandler())
+  const debugPanel = root.querySelector('#debug-panel')!
+  root.querySelector('#debug-btn')!.addEventListener('click', () => debugPanel.classList.add('open'))
+  root.querySelector('#debug-close')!.addEventListener('click', () => debugPanel.classList.remove('open'))
+  const discChoice = root.querySelector<HTMLSelectElement>('#dbg-disc-choice')!
+  discChoice.innerHTML = DISCS.map((disc) => `<option value="${disc.id}">${disc.mold}</option>`).join('')
+  debugPanel.querySelectorAll<HTMLInputElement | HTMLSelectElement>('input, select').forEach((input) => {
+    input.addEventListener('input', () => {
+      const value = input instanceof HTMLInputElement && input.type === 'checkbox' ? String(input.checked) : input.value
+      debugHandler(input.id, value)
+    })
+  })
   root.querySelector('#play-again')!.addEventListener('click', () => playAgainHandler())
   root.querySelector('#help-close')!.addEventListener('click', () => {
     root.querySelector('#help')!.remove()
@@ -374,6 +412,12 @@ export function createHud(root: HTMLElement): Hud {
     },
     onPlayAgain: (fn) => { playAgainHandler = fn },
     onReset: (fn) => { resetHandler = fn },
+    onDebug: (fn) => { debugHandler = fn },
+    setDebugReadout: (text) => {
+      const overlay = root.querySelector('#debug-overlay')!
+      overlay.textContent = text
+      overlay.classList.toggle('open', text.length > 0)
+    },
   }
 }
 

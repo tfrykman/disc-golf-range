@@ -2,8 +2,9 @@ import * as THREE from 'three'
 import type { Disc } from './discs.ts'
 import type { FlightSample } from './physics.ts'
 import { CIRCLE_BASKETS, TARGETS } from './score.ts'
-import { makeChainBasket, makeDistanceLabel, rattleChains } from './baskets.ts'
-import { applyThrowPose, createGolfer, type ThrowPose } from './character.ts'
+import { loadBasketModel, makeChainBasket, makeDistanceLabel, rattleChains } from './baskets.ts'
+import { createGolfer, type ThrowPose } from './character.ts'
+import { tuning } from './tuning.ts'
 
 export const TRACER_RADIUS = 0.055
 export const TRACER_OPACITY = 0.5
@@ -27,6 +28,8 @@ export type World = {
   setDiscLook: (disc: Disc) => void
   setAim: (aimDeg: number) => void
   setPlayMode: (mode: PlayMode) => void
+  setZoom: (zoom: number) => void
+  setDiscScale: (scale: number) => void
   placeTeeCamera: () => void
   cutToFlightCamera: (sample: FlightSample) => void
   followFlight: (sample: FlightSample, dt: number) => void
@@ -73,6 +76,7 @@ export function createWorld(canvas: HTMLCanvasElement): World {
   sun.shadow.bias = -0.0007
   scene.add(sun)
 
+  loadBasketModel()
   scene.add(makeSky())
   scene.add(makeClouds())
   scene.add(makeGround())
@@ -113,6 +117,7 @@ export function createWorld(canvas: HTMLCanvasElement): World {
 
   let aimDeg = 0
   let playMode: PlayMode = 'range'
+  let zoom = tuning.zoom
   let pinAge = 0
   let pinTarget = new THREE.Vector3()
   let catchAge = 0
@@ -136,6 +141,16 @@ export function createWorld(canvas: HTMLCanvasElement): World {
     golfer.setDiscLook(next)
   }
 
+  const setZoom = (next: number) => {
+    zoom = Math.max(1, Math.min(3, next))
+    tuning.zoom = zoom
+  }
+
+  const setDiscScale = (scale: number) => {
+    tuning.discScale = scale
+    disc.scale.setScalar(scale)
+  }
+
   const setAim = (next: number) => {
     aimDeg = next
     golfer.group.rotation.y = aimRad()
@@ -151,8 +166,8 @@ export function createWorld(canvas: HTMLCanvasElement): World {
 
   const placeTeeCamera = () => {
     const rad = aimRad()
-    const back = playMode === 'circle' ? 9.2 : 8.6
-    const height = 4.7
+    const back = (playMode === 'circle' ? 9.2 : 8.6) * zoom
+    const height = 4.7 * (0.72 + 0.28 * zoom)
     camera.position.set(
       viewX(-Math.sin(rad) * back),
       height,
@@ -162,12 +177,12 @@ export function createWorld(canvas: HTMLCanvasElement): World {
   }
 
   const cutToFlightCamera = (sample: FlightSample) => {
-    camera.position.set(viewX(sample.x + 3.4), Math.max(8.5, sample.y + 7.2), sample.z - 16)
+    camera.position.set(viewX(sample.x + 3.4 * zoom), Math.max(8.5, sample.y + 7.2) * (0.75 + 0.25 * zoom), sample.z - 16 * zoom)
     camera.lookAt(viewX(sample.x), sample.y + 0.6, sample.z + 14)
   }
 
   const followFlight = (sample: FlightSample, dt: number) => {
-    flightPos.set(viewX(sample.x + 2.8), Math.max(8, sample.y + 6.8), sample.z - 16)
+    flightPos.set(viewX(sample.x + 2.8 * zoom), Math.max(8, sample.y + 6.8) * (0.75 + 0.25 * zoom), sample.z - 16 * zoom)
     flightLook.set(viewX(sample.x), sample.y + 0.4, sample.z + 16)
     const k = 1 - Math.exp(-dt * 5.2)
     camera.position.lerp(flightPos, k)
@@ -183,7 +198,7 @@ export function createWorld(canvas: HTMLCanvasElement): World {
 
   const previewPose = (hyzerDeg: number, noseDeg: number, _spin: number) => {
     disc.visible = false
-    applyThrowPose(golfer.joints, {
+    golfer.setThrowPose({
       phase: 'idle',
       reach: 0,
       pull: 0,
@@ -195,7 +210,7 @@ export function createWorld(canvas: HTMLCanvasElement): World {
 
   const setThrowPose = (pose: ThrowPose) => {
     disc.visible = false
-    applyThrowPose(golfer.joints, pose)
+    golfer.setThrowPose(pose)
   }
 
   const setTracer = (points: THREE.Vector3[]) => {
@@ -258,7 +273,7 @@ export function createWorld(canvas: HTMLCanvasElement): World {
 
   placeTeeCamera()
   golfer.group.position.set(0, 0, 0)
-  disc.scale.setScalar(2.7)
+  disc.scale.setScalar(tuning.discScale)
   resize()
 
   return {
@@ -272,6 +287,8 @@ export function createWorld(canvas: HTMLCanvasElement): World {
     setDiscLook,
     setAim,
     setPlayMode,
+    setZoom,
+    setDiscScale,
     placeTeeCamera,
     cutToFlightCamera,
     followFlight,
@@ -285,7 +302,10 @@ export function createWorld(canvas: HTMLCanvasElement): World {
     updatePin,
     celebrateCatch,
     updateCatch,
-    render: () => renderer.render(scene, camera),
+    render: () => {
+      golfer.update(1 / 60)
+      renderer.render(scene, camera)
+    },
   }
 }
 

@@ -134,12 +134,17 @@ function favorableDistance(disc: Disc, dragScale: number): number {
   return best
 }
 
+export function clearDistanceScaleCache(): void {
+  distanceScaleCache.clear()
+}
+
 export function dragScaleFor(disc: Disc): number {
-  const cached = distanceScaleCache.get(disc.id)
+  const cacheKey = `${disc.id}:${startMaxDistanceFt(disc)}`
+  const cached = distanceScaleCache.get(cacheKey)
   if (cached) return cached
   const cap = startMaxDistanceFt(disc)
   if (favorableDistance(disc, 1) <= cap) {
-    distanceScaleCache.set(disc.id, 1)
+    distanceScaleCache.set(cacheKey, 1)
     return 1
   }
   let low = 1
@@ -149,7 +154,7 @@ export function dragScaleFor(disc: Disc): number {
     if (favorableDistance(disc, mid) > cap) low = mid
     else high = mid
   }
-  distanceScaleCache.set(disc.id, high)
+  distanceScaleCache.set(cacheKey, high)
   return high
 }
 

@@ -10,9 +10,9 @@ export type BasketCatch = {
   t: number
 }
 
-const CHAIN_RADIUS = 1.15
-const CHAIN_LOW = 1.7
-const CHAIN_HIGH = 3.55
+const CHAIN_RADIUS = 1.05
+const CHAIN_LOW = 2.35
+const CHAIN_HIGH = 4.45
 
 export function findBasketCatch(samples: FlightSample[], baskets: BasketSpot[]): BasketCatch | null {
   for (let i = 0; i < samples.length; i += 1) {
@@ -34,7 +34,7 @@ export function applyBasketCatch(result: FlightResult, caught: BasketCatch): Fli
   const settled: FlightSample = {
     ...last,
     x: caught.x,
-    y: 2.45,
+    y: 2.15,
     z: caught.z,
     phase: 'rest',
   }
@@ -47,7 +47,7 @@ export function applyBasketCatch(result: FlightResult, caught: BasketCatch): Fli
     totalFt: carry,
     flightTime: caught.t + 0.18,
     shape: 'IN',
-    landed: { x: caught.x, y: 2.45, z: caught.z },
+    landed: { x: caught.x, y: 2.15, z: caught.z },
     offlineFt: 0,
   }
 }

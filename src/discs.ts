@@ -1,3 +1,5 @@
+import { tuning } from './tuning.ts'
+
 export type DiscClass = 'Putter' | 'Midrange' | 'Fairway' | 'Distance'
 
 export type Disc = {
@@ -205,11 +207,11 @@ export const EVENTUAL_MAX_FT = {
 
 /** Starting maxima: 30% down, then another 15% down. */
 export function startMaxDistanceFt(disc: Disc): number {
-  if (disc.class === 'Putter') return 148.75
-  if (disc.class === 'Midrange') return 178.5
-  if (disc.class === 'Fairway') return 223.125
-  if (disc.speed >= 12) return 267.75
-  return 252.875
+  if (disc.class === 'Putter') return tuning.putterCap
+  if (disc.class === 'Midrange') return tuning.midCap
+  if (disc.class === 'Fairway') return tuning.fairwayCap
+  if (disc.speed >= 12) return tuning.highSpeedCap
+  return tuning.distanceCap
 }
 
 export function approxDistanceLabel(disc: Disc): string {

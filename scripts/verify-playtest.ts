@@ -153,7 +153,7 @@ check(CIRCLE_BASKETS.every((basket, index) => basket.dist === (index + 1) * 10 &
 check(approxDistanceLabel(discById('aviator')) === '~150 ft', 'putter picker should show ~150 ft')
 check(approxDistanceLabel(discById('nuke-em')) === '~270 ft', 'high-speed picker should show ~270 ft')
 const catchSample = findBasketCatch([
-  { t: 0.4, x: CIRCLE_BASKETS[0].x, y: 2.6, z: CIRCLE_BASKETS[0].z, bank: 0, nose: 0, speedMph: 30, phase: 'flight' },
+  { t: 0.4, x: CIRCLE_BASKETS[0].x, y: 3.4, z: CIRCLE_BASKETS[0].z, bank: 0, nose: 0, speedMph: 30, phase: 'flight' },
 ], CIRCLE_BASKETS)
 check(Boolean(catchSample && catchSample.label === '10 ft'), 'a disc through the chains should catch')
 if (catchSample) {
@@ -185,7 +185,7 @@ check(viewX(12) < 0 && viewX(-12) > 0, 'view X should put physics right on the r
 check(anhyzerFlight.landed.x > 8, 'anhyzer physics landing x should be right of center')
 check(hyzerFlight.landed.x < -8, 'hyzer physics landing x should be left of center')
 check(TEE_DISC_HEIGHT >= 4, 'tee disc should start about 4 ft up')
-const tiltDrop = Math.sin((36 * Math.PI) / 180) * 0.52 * 2.7
+const tiltDrop = Math.sin((36 * Math.PI) / 180) * 0.52 * 1.89
 check(TEE_DISC_HEIGHT - tiltDrop > 0.4, `max hyzer tilt should stay above the ground, clearance ${TEE_DISC_HEIGHT - tiltDrop}`)
 check(gameSrc.includes('data-aim') || hudSrc.includes('data-aim="-1"'), 'aim buttons should exist')
 check(hudSrc.includes('Aim L') && hudSrc.includes('data-aim="-1"'), 'left aim button exists')
