@@ -31,6 +31,7 @@ export class ThrowInput {
   taps = 0
   samples: ThrowSample[] = []
   private startX = 0
+  private startY = 0
   private peakX = 0
   private peakY = 0
   private peakT = 0
@@ -52,6 +53,7 @@ export class ThrowInput {
     this.taps = 0
     this.samples = [{ x, y, t: now }]
     this.startX = x
+    this.startY = y
     this.peakX = x
     this.peakY = y
     this.peakT = now
@@ -115,8 +117,8 @@ export class ThrowInput {
     const timing = timingLabel(pullDuration)
     const power = clamp(this.reach, 0.18, 1)
 
-    const hyzerDeg = hyzerFromHeight(this.peakY, this.guideY)
-    const noseDeg = noseFromHeight(this.lastY, this.guideY)
+    const hyzerDeg = hyzerFromHeight(this.peakY, this.startY)
+    const noseDeg = noseFromHeight(this.lastY, this.startY)
     const grip = gripFromSwingSpeed(pullDx / pullDuration)
     const maxMph = 47 + disc.speed * 1.65
     const minMph = 34 + disc.speed * 0.85
@@ -154,12 +156,12 @@ export class ThrowInput {
   liveHyzerDeg(): number {
     if (this.phase === 'idle') return 0
     const y = this.phase === 'reach' ? this.lastY : this.peakY
-    return hyzerFromHeight(y, this.guideY)
+    return hyzerFromHeight(y, this.startY)
   }
 
   liveNoseDeg(): number {
     if (this.phase !== 'pull') return 0
-    return noseFromHeight(this.lastY, this.guideY)
+    return noseFromHeight(this.lastY, this.startY)
   }
 
   crossedReleaseLine(): boolean {
@@ -177,14 +179,14 @@ export class ThrowInput {
   }
 }
 
-/** Cursor above the guide (smaller Y) is hyzer; below is anhyzer. */
-export function hyzerFromHeight(y: number, guideY: number): number {
-  return clamp((guideY - y) * HYZER_SENSITIVITY, -36, 36)
+/** Above the swing start height is hyzer; below it is anhyzer. */
+export function hyzerFromHeight(y: number, startY: number): number {
+  return clamp((startY - y) * HYZER_SENSITIVITY, -36, 36)
 }
 
-/** Cursor above the guide is nose up; below is nose down. */
-export function noseFromHeight(y: number, guideY: number): number {
-  return clamp((guideY - y) * NOSE_SENSITIVITY, -16, 18)
+/** Finish above the swing start height is nose up; below it is nose down. */
+export function noseFromHeight(y: number, startY: number): number {
+  return clamp((startY - y) * NOSE_SENSITIVITY, -16, 18)
 }
 
 /** Pull-through speed sets grip. Faster swings tighten the grip. */

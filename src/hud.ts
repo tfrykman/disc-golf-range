@@ -87,8 +87,8 @@ export function createHud(root: HTMLElement): Hud {
       <h2>Throw the line</h2>
       <p>RHBH: touch or click anywhere, pull back to the right end of the bar, then return to the left end to throw. On phones, aim with two fingers. Five shots, closest target scores.</p>
       <ul>
-        <li>Reach back above the line for hyzer, below the line for anhyzer.</li>
-        <li>Release at the left end above the line for nose up, below the line for nose down.</li>
+        <li>Reach back above your starting height for hyzer, below it for anhyzer.</li>
+        <li>Finish the downswing above your starting height for nose up, below it for nose down.</li>
         <li>Pull-back distance sets power. Swing speed sets grip.</li>
       </ul>
       <button type="button" id="help-close">Step up to the tee</button>

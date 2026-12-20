@@ -1,4 +1,4 @@
-import type { Disc } from './discs.ts'
+import { startMaxDistanceFt, type Disc } from './discs.ts'
 
 export type Wind = {
   speedMph: number
@@ -110,11 +110,58 @@ export function classifyShape(release: Release, samples: FlightSample[], offline
   return 'FLAT'
 }
 
+const distanceScaleCache = new Map<string, number>()
+
+function favorableDistance(disc: Disc, dragScale: number): number {
+  const speedMph = 47 + disc.speed * 1.65
+  let best = 0
+  for (const wind of [{ speedMph: 0, fromDeg: 0 }, { speedMph: 12, fromDeg: 180 }, { speedMph: 16, fromDeg: 180 }]) {
+    for (const nose of [-10, -4, 0, 6]) {
+      for (const hyzer of [-16, 0, 12]) {
+        const result = simulateFlightAtSpeed(disc, {
+          speedMph,
+          hyzerDeg: hyzer,
+          noseDeg: nose,
+          spinRpm: 1300,
+          aimDeg: 0,
+          grip: 'tight',
+          launchHeightFt: 4.2,
+        }, wind, speedMph, dragScale)
+        best = Math.max(best, result.carryFt, result.totalFt)
+      }
+    }
+  }
+  return best
+}
+
+export function dragScaleFor(disc: Disc): number {
+  const cached = distanceScaleCache.get(disc.id)
+  if (cached) return cached
+  const cap = startMaxDistanceFt(disc)
+  if (favorableDistance(disc, 1) <= cap) {
+    distanceScaleCache.set(disc.id, 1)
+    return 1
+  }
+  let low = 1
+  let high = 8
+  for (let i = 0; i < 12; i += 1) {
+    const mid = (low + high) / 2
+    if (favorableDistance(disc, mid) > cap) low = mid
+    else high = mid
+  }
+  distanceScaleCache.set(disc.id, high)
+  return high
+}
+
 export function simulateFlight(disc: Disc, release: Release, wind: Wind): FlightResult {
+  return simulateFlightAtSpeed(disc, release, wind, release.speedMph, dragScaleFor(disc))
+}
+
+function simulateFlightAtSpeed(disc: Disc, release: Release, wind: Wind, speedMph: number, dragScale: number): FlightResult {
   const windV = windVector(wind)
   const aim = (release.aimDeg * Math.PI) / 180
   const launch = clamp(10.4 + release.noseDeg * 0.38, 6.5, 20) * (Math.PI / 180)
-  const speed0 = release.speedMph * MPH_TO_FPS
+  const speed0 = speedMph * MPH_TO_FPS
 
   let x = 0
   let y = release.launchHeightFt
@@ -220,7 +267,7 @@ export function simulateFlight(disc: Disc, release: Release, wind: Wind): Flight
       if (noseUpRelease) dragCoeff += 0.0002
       if (release.noseDeg <= -4) dragCoeff *= 0.8
       if (windV.z < -6 && release.noseDeg > 6) dragCoeff += 0.00022
-      const dragAcc = dragCoeff * air * air
+      const dragAcc = dragCoeff * dragScale * air * air
 
       const bankRad = (bank * Math.PI) / 180
       const heading = Math.atan2(vx, vz)

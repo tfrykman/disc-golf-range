@@ -194,6 +194,24 @@ export function discById(id: string): Disc {
   return DISCS.find((disc) => disc.id === id) ?? DISCS[0]
 }
 
+/** Eventual maxima, reachable later through buffs and levels. */
+export const EVENTUAL_MAX_FT = {
+  putter: 250,
+  midrange: 300,
+  fairway: 375,
+  distance: 425,
+  highSpeed: 450,
+} as const
+
+/** Starting maxima: 30% down, then another 15% down. */
+export function startMaxDistanceFt(disc: Disc): number {
+  if (disc.class === 'Putter') return 148.75
+  if (disc.class === 'Midrange') return 178.5
+  if (disc.class === 'Fairway') return 223.125
+  if (disc.speed >= 12) return 267.75
+  return 252.875
+}
+
 export function flightLabel(disc: Disc): string {
   return `${disc.speed} / ${disc.glide} / ${disc.turn} / ${disc.fade}`
 }
