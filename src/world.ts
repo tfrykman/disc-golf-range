@@ -342,13 +342,37 @@ function makeSign(dist: number, x: number): THREE.Group {
 
 function makeTargets(): THREE.Group {
   const group = new THREE.Group()
-  const spots: Array<[number, number]> = [
-    [-18, 180],
-    [16, 260],
-    [-8, 340],
-    [22, 430],
+  const spots: Array<[number, number, string]> = [
+    [0, 160, '#f0c14a'],
+    [-14, 240, '#7dce6a'],
+    [12, 320, '#4da3ff'],
+    [-8, 400, '#ff6a4a'],
   ]
-  for (const [x, z] of spots) group.add(makeBasket(x, z))
+  for (const [x, z, color] of spots) {
+    group.add(makeTargetRing(x, z, color))
+    group.add(makeBasket(x, z))
+  }
+  return group
+}
+
+function makeTargetRing(x: number, z: number, color: string): THREE.Group {
+  const group = new THREE.Group()
+  const rings: Array<[number, number, number]> = [
+    [46, 50, 0.28],
+    [32, 36, 0.4],
+    [18, 22, 0.55],
+    [0, 10, 0.85],
+  ]
+  for (const [inner, outer, opacity] of rings) {
+    const ring = new THREE.Mesh(
+      new THREE.RingGeometry(inner, outer, 40),
+      new THREE.MeshBasicMaterial({ color, transparent: true, opacity, side: THREE.DoubleSide, depthWrite: false }),
+    )
+    ring.rotation.x = -Math.PI / 2
+    ring.position.y = 0.08
+    group.add(ring)
+  }
+  group.position.set(x, 0, z)
   return group
 }
 

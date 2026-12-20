@@ -1,8 +1,9 @@
 import * as THREE from 'three'
 import { DISCS, discById } from '../src/discs.ts'
-import { gripFromTaps, simulateFlight, type Release, type Wind } from '../src/physics.ts'
+import { simulateFlight, type Release, type Wind } from '../src/physics.ts'
+import { scoreLanding, SHOTS_PER_ROUND } from '../src/score.ts'
 import { coursePinVisible, COURSE_PIN_SCALE } from '../src/pin.ts'
-import { ThrowInput, hyzerFromHeight, hyzerLabel, noseFromHeight, noseLabel } from '../src/throwInput.ts'
+import { ThrowInput, gripFromSwingSpeed, hyzerFromHeight, hyzerLabel, noseFromHeight, noseLabel, NOSE_SENSITIVITY } from '../src/throwInput.ts'
 import { applyDiscOrientation, TEE_DISC_HEIGHT, TRACER_OPACITY, TRACER_RADIUS, viewX } from '../src/world.ts'
 import { readFileSync } from 'node:fs'
 
@@ -51,6 +52,8 @@ const noseUp = noseFromHeight(guideY - 80, guideY)
 const noseDown = noseFromHeight(guideY + 80, guideY)
 check(hyzerAbove > 8, `reach above line should be hyzer, got ${hyzerAbove}`)
 check(anhyzerBelow < -8, `reach below line should be anhyzer, got ${anhyzerBelow}`)
+check(NOSE_SENSITIVITY === 0.56, `nose sensitivity should be 4x 0.14, got ${NOSE_SENSITIVITY}`)
+check(Math.abs(noseFromHeight(guideY - 10, guideY) - 5.6) < 0.01, '10px above the line should be 5.6 degrees nose up')
 check(noseUp > 6, `release above line should be nose up, got ${noseUp}`)
 check(noseDown < -4, `release below line should be nose down, got ${noseDown}`)
 check(hyzerLabel(hyzerAbove).includes('Hyzer'), `hyzer label ${hyzerLabel(hyzerAbove)}`)
@@ -60,10 +63,10 @@ check(noseLabel(noseUp).includes('Up'), `nose up label ${noseLabel(noseUp)}`)
 check(noseLabel(noseDown).includes('Down'), `nose down label ${noseLabel(noseDown)}`)
 check(noseLabel(0) === 'Flat', 'flat nose label')
 
-check(gripFromTaps(0) === 'neutral', '0 clicks should be neutral')
-check(gripFromTaps(2) === 'loose', '2 clicks should be loose')
-check(gripFromTaps(8) === 'tight', '8 clicks should be tight')
-check(gripFromTaps(12) === 'griplock', 'excessive clicks should griplock')
+check(gripFromSwingSpeed(400) === 'loose', 'slow swing should be loose grip')
+check(gripFromSwingSpeed(1000) === 'neutral', 'medium swing should be neutral grip')
+check(gripFromSwingSpeed(1800) === 'tight', 'fast swing should be tight grip')
+check(gripFromSwingSpeed(2800) === 'griplock', 'very fast swing should griplock')
 
 const hyzerPose = edgeHeights(hyzerAbove, 0)
 const anhyzerPose = edgeHeights(anhyzerBelow, 0)
@@ -117,6 +120,17 @@ check(swing.crossedReleaseLine(), 'swing should release when the pull returns to
 const swingShot = swing.release(bzzzz, 360, 1280)
 check(Boolean(swingShot && swingShot.hyzerDeg > 8), 'left-to-right reach above the line should record hyzer')
 check(Boolean(swingShot && swingShot.reach > 0.8), `full bar travel should produce high power, got ${swingShot?.reach}`)
+check(Boolean(swingShot && Math.abs(swingShot.power - swingShot.reach) < 0.02), 'power should come from pull-back distance, not swing timing')
+const slow = new ThrowInput()
+slow.begin(left, guideY, guideY, 1, 0, 'mouse', right - left)
+slow.move(right, guideY, 800, 1280)
+slow.move(left + 4, guideY, 2000, 1280)
+const slowShot = slow.release(bzzzz, 2000, 1280)
+check(Boolean(slowShot && swingShot && Math.abs(slowShot.power - swingShot.power) < 0.05), 'slow and fast swings with the same pull-back should have the same power')
+check(Boolean(slowShot && swingShot && slowShot.grip !== swingShot.grip), 'swing speed should change grip')
+check(scoreLanding(0, 160).points === 100, 'landing on a target should score 100')
+check(scoreLanding(80, 20).points === 0, 'a miss should score 0')
+check(SHOTS_PER_ROUND === 5, 'a round should be 5 shots')
 
 check(TRACER_RADIUS < 0.1, `tracer should be skinny, radius ${TRACER_RADIUS}`)
 check(TRACER_OPACITY === 0.5, `tracer opacity should be 50%, got ${TRACER_OPACITY}`)
@@ -132,7 +146,9 @@ check(!hudSrc.includes('flight-pill'), 'carry window should be removed')
 check(!gameSrc.includes('dropPin('), 'driving range should not drop the disc pin')
 check(gameSrc.includes("KeyQ") && gameSrc.includes('aimDeg - 3'), 'Q should aim left')
 check(gameSrc.includes("KeyE") && gameSrc.includes('aimDeg + 3'), 'E should aim right')
-check(gameSrc.includes('aimDrag'), 'touch drag above the throw box should aim')
+check(gameSrc.includes('touches.size >= 2') && gameSrc.includes('beginAim'), 'two-finger drag should aim')
+check(!gameSrc.includes('aimDrag'), 'one-finger drag aiming should be removed')
+check(gameSrc.includes("pointerType === 'touch'") && gameSrc.includes('startSwing'), 'one-finger touch should start the swing')
 check(!worldSrc.includes('camera.scale.x = -1'), 'do not mirror the whole camera')
 check(viewX(12) < 0 && viewX(-12) > 0, 'view X should put physics right on the rendered right')
 check(anhyzerFlight.landed.x > 12, 'anhyzer physics landing x should be right of center')

@@ -3,6 +3,7 @@ import { discById, type Disc } from './discs.ts'
 import { createHud } from './hud.ts'
 import { simulateFlight, type FlightResult, type FlightSample, type Wind } from './physics.ts'
 import { ThrowInput, type ThrowResult } from './throwInput.ts'
+import { scoreLanding, SHOTS_PER_ROUND } from './score.ts'
 import { createWorld } from './world.ts'
 
 type Mode = 'tee' | 'flight' | 'linger'
@@ -29,11 +30,18 @@ export function startGame(): void {
   let last = performance.now()
   const keys = new Set<string>()
   const swingStartX = () => hud.swingStartX()
+  let score = 0
+  let shotsLeft = SHOTS_PER_ROUND
+  let roundOver = false
+  const touches = new Map<number, { x: number; y: number }>()
+  let aiming = false
+  let aimLastX = 0
 
   hud.setDisc(disc)
   hud.setWind(wind)
   world.setDiscLook(disc)
   hud.drawMap(aimDeg, [], [])
+  hud.setRound(score, shotsLeft)
 
   const guideY = () => window.innerHeight * 0.62
 
@@ -59,6 +67,16 @@ export function startGame(): void {
     hud.setPower(0, false, 0)
     hud.setFlight({ carryFt: 0, totalFt: 0, apexFt: 0, phase: 'idle' })
     hud.drawMap(aimDeg, [], landings)
+    hud.setRound(score, shotsLeft)
+  }
+
+  const startNewRound = () => {
+    score = 0
+    shotsLeft = SHOTS_PER_ROUND
+    roundOver = false
+    landings = []
+    hud.showRoundOver(null)
+    resetToTee()
   }
 
   const launch = (shot: ThrowResult) => {
@@ -92,6 +110,10 @@ export function startGame(): void {
     lingerT = 0
     landings = [{ x: result.landed.x, z: result.landed.z }, ...landings].slice(0, 8)
     world.hidePin()
+    const scored = scoreLanding(result.landed.x, result.landed.z)
+    score += scored.points
+    shotsLeft = Math.max(0, shotsLeft - 1)
+    hud.setRound(score, shotsLeft)
     hud.setTelemetry(result, release)
     hud.setFlight({
       carryFt: result.carryFt,
@@ -135,6 +157,7 @@ export function startGame(): void {
 
   hud.onDisc(selectDisc)
   hud.onReset(() => resetToTee())
+  hud.onPlayAgain(() => startNewRound())
   hud.onAim((dir) => {
     aimDeg = clamp(aimDeg + dir * 3, -28, 28)
     world.setAim(aimDeg)
@@ -193,55 +216,51 @@ export function startGame(): void {
     hud.setPower(0, false, 0)
   }
 
-  const armFromPointer = (event: PointerEvent) => {
-    if (mode !== 'tee' || input.active) return false
-    if (uiBlocksSwing(event.target) && event.target !== document.querySelector('#swing-marker')) return false
+  const canStartSwing = (event: PointerEvent) => {
+    if (mode !== 'tee' || roundOver || input.active || aiming) return false
     if (helpOpen() || bagOpen()) return false
-    if (!hud.overSwingMarker(event.clientX, event.clientY)) return false
+    if (uiBlocksSwing(event.target)) return false
+    return true
+  }
+
+  const beginAim = () => {
+    if (input.active) cancelSwing()
+    aiming = true
+    const xs = [...touches.values()].map((point) => point.x)
+    aimLastX = xs.reduce((sum, x) => sum + x, 0) / Math.max(1, xs.length)
+  }
+
+  canvas.addEventListener('pointerdown', (event) => {
+    if (event.pointerType === 'touch') {
+      touches.set(event.pointerId, { x: event.clientX, y: event.clientY })
+      if (touches.size >= 2) {
+        beginAim()
+        return
+      }
+    }
+    if (!canStartSwing(event)) return
     const source = event.pointerType === 'mouse' ? 'mouse' : 'touch'
     startSwing(event.clientY, source === 'mouse' ? -1 : event.pointerId, source)
     if (source === 'touch') canvas.setPointerCapture(event.pointerId)
     syncSwingUi(event.clientX, event.clientY)
-    return true
-  }
-
-  let aimDrag: { pointerId: number; lastX: number } | null = null
-
-  canvas.addEventListener('pointerdown', (event) => {
-    if (mode !== 'tee') return
-    if (event.pointerType === 'mouse') {
-      if (input.phase === 'pull' && input.source === 'mouse' && !uiBlocksSwing(event.target)) input.addGripTap()
-      return
-    }
-    if (input.active || aimDrag) return
-    if (!hud.inThrowBox(event.clientY) && !uiBlocksSwing(event.target)) {
-      aimDrag = { pointerId: event.pointerId, lastX: event.clientX }
-      canvas.setPointerCapture(event.pointerId)
-      return
-    }
-    armFromPointer(event)
-  })
-
-  document.querySelector('#swing-marker')!.addEventListener('pointerdown', (event) => {
-    const pointer = event as PointerEvent
-    if (pointer.pointerType === 'mouse') return
-    armFromPointer(pointer)
   })
 
   const trackPointer = (event: PointerEvent) => {
-    if (mode !== 'tee') return
-    if (aimDrag && event.pointerId === aimDrag.pointerId) {
-      const dx = event.clientX - aimDrag.lastX
-      aimDrag.lastX = event.clientX
+    if (mode !== 'tee' || roundOver) return
+    if (event.pointerType === 'touch' && touches.has(event.pointerId)) {
+      touches.set(event.pointerId, { x: event.clientX, y: event.clientY })
+    }
+    if (aiming && touches.size >= 2) {
+      const xs = [...touches.values()].map((point) => point.x)
+      const mid = xs.reduce((sum, x) => sum + x, 0) / xs.length
+      const dx = mid - aimLastX
+      aimLastX = mid
       aimDeg = clamp(aimDeg + dx * 0.08, -28, 28)
       world.setAim(aimDeg)
       world.placeTeeCamera()
       return
     }
-    if (!input.active) {
-      if (event.pointerType === 'mouse') armFromPointer(event)
-      return
-    }
+    if (!input.active) return
     if (event.pointerType !== 'mouse' && event.pointerId !== input.pointer) return
     if (event.pointerType === 'mouse' && input.source !== 'mouse') return
     input.move(event.clientX, event.clientY, performance.now(), window.innerWidth)
@@ -253,8 +272,9 @@ export function startGame(): void {
   window.addEventListener('pointermove', trackPointer)
 
   const endPointer = (event: PointerEvent) => {
-    if (aimDrag && event.pointerId === aimDrag.pointerId) {
-      aimDrag = null
+    if (event.pointerType === 'touch') touches.delete(event.pointerId)
+    if (aiming) {
+      if (touches.size < 2) aiming = false
       return
     }
     if (event.pointerType === 'mouse') return
@@ -272,10 +292,13 @@ export function startGame(): void {
     keys.add(event.code)
     if (event.code === 'Space') {
       event.preventDefault()
-      if (input.phase === 'pull') input.addGripTap()
+      if (roundOver) startNewRound()
       else if (mode !== 'tee') resetToTee()
     }
-    if (event.code === 'KeyR') resetToTee()
+    if (event.code === 'KeyR') {
+      if (roundOver) startNewRound()
+      else resetToTee()
+    }
     if (event.code === 'KeyQ') {
       aimDeg = clamp(aimDeg - 3, -28, 28)
       world.setAim(aimDeg)
@@ -292,12 +315,6 @@ export function startGame(): void {
     }
   })
   window.addEventListener('keyup', (event) => keys.delete(event.code))
-
-  // Extra taps during the pull-through tighten the grip. Touch can use a second finger.
-  canvas.addEventListener('pointerdown', (event) => {
-    if (event.pointerType === 'mouse') return
-    if (input.phase === 'pull' && event.pointerId !== input.pointer) input.addGripTap()
-  })
 
   window.addEventListener('resize', () => {
     world.resize()
@@ -350,7 +367,14 @@ export function startGame(): void {
     if (mode === 'linger') {
       lingerT += dt
       world.updatePin(dt)
-      if (lingerT > 2.8) resetToTee()
+      if (lingerT > 2.8) {
+        if (shotsLeft <= 0) {
+          roundOver = true
+          hud.showRoundOver(score)
+          mode = 'tee'
+          hud.setGuideVisible(false)
+        } else resetToTee()
+      }
     } else {
       world.updatePin(dt)
     }
@@ -392,7 +416,7 @@ export function startGame(): void {
       hud.setWind(wind)
     },
     reset: resetToTee,
-    getState: () => ({ mode, disc: disc.id, wind, aimDeg, result, release }),
+    getState: () => ({ mode, disc: disc.id, wind, aimDeg, result, release, score, shotsLeft, roundOver }),
   }
   ;(window as unknown as { __range: typeof api }).__range = api
 }

@@ -1,4 +1,4 @@
-import { gripFromTaps, spinForGrip, timingEfficiency, timingLabel, type GripKind } from './physics.ts'
+import { spinForGrip, timingLabel, type GripKind } from './physics.ts'
 import type { Disc } from './discs.ts'
 
 export type ThrowSample = { x: number; y: number; t: number }
@@ -22,6 +22,7 @@ type Phase = 'idle' | 'reach' | 'pull'
 export type ThrowSource = 'mouse' | 'touch'
 
 export const HYZER_SENSITIVITY = 1.44
+export const NOSE_SENSITIVITY = 0.56
 
 export class ThrowInput {
   phase: Phase = 'idle'
@@ -99,7 +100,7 @@ export class ThrowInput {
     this.source = null
   }
 
-  release(disc: Disc, now: number, width: number): ThrowResult | null {
+  release(disc: Disc, now: number, _width: number): ThrowResult | null {
     if (this.phase !== 'pull') {
       this.cancel()
       return null
@@ -112,14 +113,11 @@ export class ThrowInput {
 
     const pullDuration = Math.max(0.05, (now - this.peakT) / 1000)
     const timing = timingLabel(pullDuration)
-    const timingMul = timingEfficiency(pullDuration)
-    const fullReach = Math.max(160, this.barWidth || width * 0.72)
-    const pullFill = clamp(pullDx / fullReach, 0.35, 1)
-    const power = clamp(this.reach * timingMul * (0.55 + pullFill * 0.45), 0.18, 1)
+    const power = clamp(this.reach, 0.18, 1)
 
     const hyzerDeg = hyzerFromHeight(this.peakY, this.guideY)
     const noseDeg = noseFromHeight(this.lastY, this.guideY)
-    const grip = gripFromTaps(this.taps)
+    const grip = gripFromSwingSpeed(pullDx / pullDuration)
     const maxMph = 47 + disc.speed * 1.65
     const minMph = 34 + disc.speed * 0.85
     const speedMph = minMph + (maxMph - minMph) * power
@@ -186,7 +184,15 @@ export function hyzerFromHeight(y: number, guideY: number): number {
 
 /** Cursor above the guide is nose up; below is nose down. */
 export function noseFromHeight(y: number, guideY: number): number {
-  return clamp((guideY - y) * 0.14, -16, 18)
+  return clamp((guideY - y) * NOSE_SENSITIVITY, -16, 18)
+}
+
+/** Pull-through speed sets grip. Faster swings tighten the grip. */
+export function gripFromSwingSpeed(pxPerSec: number): GripKind {
+  if (pxPerSec < 700) return 'loose'
+  if (pxPerSec < 1500) return 'neutral'
+  if (pxPerSec < 2400) return 'tight'
+  return 'griplock'
 }
 
 export function hyzerLabel(deg: number): string {

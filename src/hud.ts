@@ -1,4 +1,5 @@
 import { DISCS, flightLabel, type Disc } from './discs.ts'
+import { TARGETS } from './score.ts'
 import { windLabel, type FlightResult, type Wind } from './physics.ts'
 import type { ThrowResult } from './throwInput.ts'
 import { hyzerLabel, noseLabel } from './throwInput.ts'
@@ -27,6 +28,9 @@ export type Hud = {
   overSwingMarker: (x: number, y: number) => boolean
   inThrowBox: (y: number) => boolean
   setFlight: (shot: HudShot) => void
+  setRound: (score: number, shotsLeft: number) => void
+  showRoundOver: (score: number | null) => void
+  onPlayAgain: (fn: () => void) => void
   setTelemetry: (result: FlightResult, release: ThrowResult) => void
   drawMap: (aimDeg: number, trail: Array<{ x: number; z: number }>, landings: Array<{ x: number; z: number }>) => void
   showTrace: (samples: Array<{ x: number; y: number }>, guideY: number) => void
@@ -59,11 +63,21 @@ export function createHud(root: HTMLElement): Hud {
       </div>
       <div class="card minimap-wrap"><canvas id="minimap" width="102" height="210"></canvas></div>
     </div>
+    <div class="card score-card">
+      <div class="label">SCORE</div>
+      <div class="value" id="score-value">0</div>
+      <div class="sub" id="shots-left">5 shots left</div>
+    </div>
     <div class="card telemetry">
       <h2 id="shape">READY</h2>
       <div class="grid" id="stats"></div>
     </div>
-    <div class="hints">Hover the left marker, pull back to the right end, then return to the left to throw. Q/E aim · R reset</div>
+    <div class="card round-over" id="round-over">
+      <h2>Round over</h2>
+      <p id="round-score">0 points</p>
+      <button type="button" id="play-again">Play again</button>
+    </div>
+    <div class="hints">Touch or click anywhere, pull back to the right, then return left to throw. Two fingers aim. Q/E aim · R reset</div>
     <div class="mobile-bar">
       <button type="button" data-aim="-1">Aim L</button>
       <button type="button" data-aim="1">Aim R</button>
@@ -71,11 +85,11 @@ export function createHud(root: HTMLElement): Hud {
     </div>
     <div class="card help" id="help">
       <h2>Throw the line</h2>
-      <p>RHBH: hover the yellow marker at the left end of the bar, pull back to the right end, then return to the left end to throw. Touch the marker and drag. On phones, drag above the bar to aim.</p>
+      <p>RHBH: touch or click anywhere, pull back to the right end of the bar, then return to the left end to throw. On phones, aim with two fingers. Five shots, closest target scores.</p>
       <ul>
         <li>Reach back above the line for hyzer, below the line for anhyzer.</li>
         <li>Release at the left end above the line for nose up, below the line for nose down.</li>
-        <li>Pull-through timing has a sweet spot. Click, tap, or press Space on the pull for grip and spin.</li>
+        <li>Pull-back distance sets power. Swing speed sets grip.</li>
       </ul>
       <button type="button" id="help-close">Step up to the tee</button>
     </div>
@@ -89,6 +103,8 @@ export function createHud(root: HTMLElement): Hud {
 
   const guide = document.querySelector<HTMLElement>('#guide')!
   const marker = document.querySelector<HTMLElement>('#swing-marker')!
+  const arrows = document.querySelector<HTMLElement>('#guide-arrows')!
+  arrows.innerHTML = Array.from({ length: 6 }, () => '<span class="guide-arrow"></span>').join('')
   const track = document.querySelector<HTMLElement>('#reach-track')!
   const fill = document.querySelector<HTMLElement>('#reach-fill')!
   const reticle = document.querySelector<HTMLElement>('#disc-reticle')!
@@ -100,6 +116,7 @@ export function createHud(root: HTMLElement): Hud {
   let windHandler: (action: string) => void = () => {}
   let aimHandler: (dir: number) => void = () => {}
   let resetHandler: () => void = () => {}
+  let playAgainHandler: () => void = () => {}
 
   const bagGrid = root.querySelector('#bag-grid')!
   bagGrid.innerHTML = DISCS.map((disc) => `
@@ -132,6 +149,7 @@ export function createHud(root: HTMLElement): Hud {
     })
   })
   root.querySelector('#reset-btn')!.addEventListener('click', () => resetHandler())
+  root.querySelector('#play-again')!.addEventListener('click', () => playAgainHandler())
   root.querySelector('#help-close')!.addEventListener('click', () => {
     root.querySelector('#help')!.remove()
   })
@@ -206,6 +224,14 @@ export function createHud(root: HTMLElement): Hud {
       mapCtx.lineTo(w - 10, p.y)
       mapCtx.stroke()
       mapCtx.fillText(String(mark), 12, p.y - 2)
+    }
+
+    for (const target of TARGETS) {
+      const p = toMap(target.x, target.z)
+      mapCtx.strokeStyle = '#fff4c8'
+      mapCtx.beginPath()
+      mapCtx.arc(p.x, p.y, 5, 0, Math.PI * 2)
+      mapCtx.stroke()
     }
 
     const aim = (aimDeg * Math.PI) / 180
@@ -312,6 +338,16 @@ export function createHud(root: HTMLElement): Hud {
     onDisc: (fn) => { discHandler = fn },
     onWind: (fn) => { windHandler = fn },
     onAim: (fn) => { aimHandler = fn },
+    setRound: (score, shotsLeft) => {
+      root.querySelector('#score-value')!.textContent = String(score)
+      root.querySelector('#shots-left')!.textContent = `${shotsLeft} shot${shotsLeft === 1 ? '' : 's'} left`
+    },
+    showRoundOver: (score) => {
+      const panel = root.querySelector('#round-over')!
+      panel.classList.toggle('open', score !== null)
+      if (score !== null) root.querySelector('#round-score')!.textContent = `${score} points`
+    },
+    onPlayAgain: (fn) => { playAgainHandler = fn },
     onReset: (fn) => { resetHandler = fn },
   }
 }
