@@ -1,7 +1,9 @@
 import * as THREE from 'three'
 import { DISCS, discById } from '../src/discs.ts'
 import { simulateFlight, type Release, type Wind } from '../src/physics.ts'
-import { scoreLanding, SHOTS_PER_ROUND } from '../src/score.ts'
+import { CIRCLE_BASKETS, scoreLanding, SHOTS_PER_ROUND, TARGETS } from '../src/score.ts'
+import { startMaxDistanceFt, approxDistanceLabel } from '../src/discs.ts'
+import { applyBasketCatch, findBasketCatch } from '../src/catch.ts'
 import { coursePinVisible, COURSE_PIN_SCALE } from '../src/pin.ts'
 import { ThrowInput, gripFromSwingSpeed, hyzerFromHeight, hyzerLabel, noseFromHeight, noseLabel, NOSE_SENSITIVITY } from '../src/throwInput.ts'
 import { applyDiscOrientation, TEE_DISC_HEIGHT, TRACER_OPACITY, TRACER_RADIUS, viewX } from '../src/world.ts'
@@ -140,7 +142,24 @@ slow.move(left + 4, guideY, 2000, 1280)
 const slowShot = slow.release(bzzzz, 2000, 1280)
 check(Boolean(slowShot && swingShot && Math.abs(slowShot.power - swingShot.power) < 0.05), 'slow and fast swings with the same pull-back should have the same power')
 check(Boolean(slowShot && swingShot && slowShot.grip !== swingShot.grip), 'swing speed should change grip')
-check(scoreLanding(0, 160).points === 100, 'landing on a target should score 100')
+check(scoreLanding(0, 120).points === 100, 'landing on a target should score 100')
+check(TARGETS.map((target) => target.z).join(',') === '120,165,210,250', 'range targets should sit at 120, 165, 210, and 250 ft')
+check(TARGETS[0].z <= startMaxDistanceFt(discById('aviator')), 'the short target should be reachable with a putter')
+check(TARGETS[1].z <= startMaxDistanceFt(discById('bzzzz')), 'the second target should be reachable with a midrange')
+check(TARGETS[2].z <= startMaxDistanceFt(discById('eagle-ish')), 'the third target should be reachable with a fairway')
+check(TARGETS[3].z <= startMaxDistanceFt(discById('jailbreak')), 'the long target should be reachable with a distance driver')
+check(CIRCLE_BASKETS.length === 10, 'circle mode should have 10 baskets')
+check(CIRCLE_BASKETS.every((basket, index) => basket.dist === (index + 1) * 10 && basket.angleDeg === index * 36), 'circle baskets should sit every 10 ft and 36 degrees')
+check(approxDistanceLabel(discById('aviator')) === '~150 ft', 'putter picker should show ~150 ft')
+check(approxDistanceLabel(discById('nuke-em')) === '~270 ft', 'high-speed picker should show ~270 ft')
+const catchSample = findBasketCatch([
+  { t: 0.4, x: CIRCLE_BASKETS[0].x, y: 2.6, z: CIRCLE_BASKETS[0].z, bank: 0, nose: 0, speedMph: 30, phase: 'flight' },
+], CIRCLE_BASKETS)
+check(Boolean(catchSample && catchSample.label === '10 ft'), 'a disc through the chains should catch')
+if (catchSample) {
+  const caughtFlight = applyBasketCatch(flatFlight, catchSample)
+  check(caughtFlight.shape === 'IN', 'a caught disc should be marked IN')
+}
 check(scoreLanding(80, 20).points === 0, 'a miss should score 0')
 check(SHOTS_PER_ROUND === 5, 'a round should be 5 shots')
 
@@ -170,6 +189,8 @@ const tiltDrop = Math.sin((36 * Math.PI) / 180) * 0.52 * 2.7
 check(TEE_DISC_HEIGHT - tiltDrop > 0.4, `max hyzer tilt should stay above the ground, clearance ${TEE_DISC_HEIGHT - tiltDrop}`)
 check(gameSrc.includes('data-aim') || hudSrc.includes('data-aim="-1"'), 'aim buttons should exist')
 check(hudSrc.includes('Aim L') && hudSrc.includes('data-aim="-1"'), 'left aim button exists')
+check(hudSrc.includes('data-mode="circle"') && hudSrc.includes('~') === false || hudSrc.includes('approxDistanceLabel'), 'disc picker should show approximate distance')
+check(hudSrc.includes('data-mode="range"') && hudSrc.includes('Circle'), 'mode toggle should include Range and Circle')
 check(gameSrc.includes('aimDeg + dir * 3'), 'aim handler uses button direction')
 
 if (problems.length) {

@@ -1,10 +1,12 @@
 import * as THREE from 'three'
 import { discById, type Disc } from './discs.ts'
-import { createHud } from './hud.ts'
+import { createHud, type PlayMode } from './hud.ts'
 import { simulateFlight, type FlightResult, type FlightSample, type Wind } from './physics.ts'
 import { ThrowInput, type ThrowResult } from './throwInput.ts'
-import { scoreLanding, SHOTS_PER_ROUND } from './score.ts'
+import { CIRCLE_BASKETS, scoreCircleLanding, scoreLanding, SHOTS_PER_ROUND, TARGETS } from './score.ts'
+import { applyBasketCatch, findBasketCatch } from './catch.ts'
 import { createWorld } from './world.ts'
+import { hyzerLabel } from './throwInput.ts'
 
 type Mode = 'tee' | 'flight' | 'linger'
 
@@ -18,11 +20,13 @@ export function startGame(): void {
   let disc: Disc = discById('aviator')
   let wind: Wind = { speedMph: 0, fromDeg: 0 }
   let aimDeg = 0
+  let playMode: PlayMode = 'range'
   let mode: Mode = 'tee'
   let result: FlightResult | null = null
   let release: ThrowResult | null = null
   let flightT = 0
   let lingerT = 0
+  let followT = 0
   let spin = 0
   let liveApex = 0
   let landings: Array<{ x: number; z: number }> = []
@@ -36,14 +40,24 @@ export function startGame(): void {
   const touches = new Map<number, { x: number; y: number }>()
   let aiming = false
   let aimLastX = 0
+  let caughtLabel: string | null = null
 
   hud.setDisc(disc)
   hud.setWind(wind)
+  hud.setPlayMode(playMode)
   world.setDiscLook(disc)
+  world.setPlayMode(playMode)
   hud.drawMap(aimDeg, [], [])
   hud.setRound(score, shotsLeft)
 
   const guideY = () => window.innerHeight * 0.62
+  const wrapAim = (value: number) => {
+    if (playMode !== 'circle') return clamp(value, -28, 28)
+    let next = value
+    while (next > 180) next -= 360
+    while (next < -180) next += 360
+    return next
+  }
 
   const resetToTee = () => {
     const lastRelease = release
@@ -52,20 +66,22 @@ export function startGame(): void {
     release = null
     flightT = 0
     lingerT = 0
+    followT = 0
     trail = []
+    caughtLabel = null
     input.cancel()
     world.hidePin()
     world.clearTracer()
     world.setAim(aimDeg)
     world.placeTeeCamera()
-    world.disc.position.set(-0.6, 4, 1.4)
-    world.previewPose(0, 0, 0)
+    world.setThrowPose({ phase: 'idle', reach: 0, pull: 0, hyzerDeg: 0, noseDeg: 0, follow: 0 })
     hud.setSwingArmed(false)
     hud.setGuideVisible(true)
     if (lastRelease) hud.showTrace(lastRelease.samples, lastRelease.guideY)
     else hud.hideTrace()
     hud.setPower(0, false, 0)
     hud.setFlight({ carryFt: 0, totalFt: 0, apexFt: 0, phase: 'idle' })
+    hud.showCallout(null)
     hud.drawMap(aimDeg, [], landings)
     hud.setRound(score, shotsLeft)
   }
@@ -79,10 +95,12 @@ export function startGame(): void {
     resetToTee()
   }
 
+  const basketsForMode = () => (playMode === 'circle' ? CIRCLE_BASKETS : TARGETS)
+
   const launch = (shot: ThrowResult) => {
     hud.hideHelp()
     release = shot
-    result = simulateFlight(disc, {
+    const simulated = simulateFlight(disc, {
       speedMph: shot.speedMph,
       hyzerDeg: shot.hyzerDeg,
       noseDeg: shot.noseDeg,
@@ -91,8 +109,12 @@ export function startGame(): void {
       grip: shot.grip,
       launchHeightFt: 4.2,
     }, wind)
+    const caught = findBasketCatch(simulated.samples, basketsForMode())
+    caughtLabel = caught?.label ?? null
+    result = caught ? applyBasketCatch(simulated, caught) : simulated
     mode = 'flight'
     flightT = 0
+    followT = 0
     liveApex = 0
     trail = []
     hud.setSwingArmed(false)
@@ -110,11 +132,33 @@ export function startGame(): void {
     lingerT = 0
     landings = [{ x: result.landed.x, z: result.landed.z }, ...landings].slice(0, 8)
     world.hidePin()
-    const scored = scoreLanding(result.landed.x, result.landed.z)
-    score += scored.points
+    let points = 0
+    let target = ''
+    if (playMode === 'circle') {
+      const scored = scoreCircleLanding(result.landed.x, result.landed.z, caughtLabel)
+      points = scored.points
+      target = scored.target
+      if (scored.made) {
+        world.celebrateCatch(scored.target)
+        hud.showCallout('IN!')
+        playCatchSound()
+      }
+    } else {
+      const scored = scoreLanding(result.landed.x, result.landed.z)
+      points = scored.points
+      target = scored.target
+      if (caughtLabel) {
+        world.celebrateCatch(caughtLabel)
+        hud.showCallout('IN!')
+        playCatchSound()
+        points = Math.max(points, 100)
+      }
+    }
+    score += points
     shotsLeft = Math.max(0, shotsLeft - 1)
     hud.setRound(score, shotsLeft)
     hud.setTelemetry(result, release)
+    hud.setLastShot(`Last shot: ${result.carryFt.toFixed(0)} ft · ${hyzerLabel(release.hyzerDeg)} · +${points} · ${target}`)
     hud.setFlight({
       carryFt: result.carryFt,
       totalFt: result.totalFt,
@@ -155,11 +199,20 @@ export function startGame(): void {
     world.setDiscLook(disc)
   }
 
+  const setPlayMode = (next: PlayMode) => {
+    playMode = next
+    aimDeg = 0
+    hud.setPlayMode(playMode)
+    world.setPlayMode(playMode)
+    startNewRound()
+  }
+
   hud.onDisc(selectDisc)
   hud.onReset(() => resetToTee())
   hud.onPlayAgain(() => startNewRound())
+  hud.onMode(setPlayMode)
   hud.onAim((dir) => {
-    aimDeg = clamp(aimDeg + dir * 3, -28, 28)
+    aimDeg = wrapAim(aimDeg + dir * 3)
     world.setAim(aimDeg)
     if (mode === 'tee') world.placeTeeCamera()
   })
@@ -181,7 +234,7 @@ export function startGame(): void {
     if (bagOpen() || helpOpen()) return true
     const el = target instanceof Element ? target : null
     if (!el) return false
-    return Boolean(el.closest('button, .card, .bag, .help, .wind-controls, .mobile-bar, .bag-panel, .bag-item'))
+    return Boolean(el.closest('button, .card, .bag, .help, .wind-controls, .thumb-bar, .bag-panel, .bag-item, .minimap-wrap'))
   }
 
   const startSwing = (y: number, pointerId: number, source: 'mouse' | 'touch') => {
@@ -255,7 +308,7 @@ export function startGame(): void {
       const mid = xs.reduce((sum, x) => sum + x, 0) / xs.length
       const dx = mid - aimLastX
       aimLastX = mid
-      aimDeg = clamp(aimDeg + dx * 0.08, -28, 28)
+      aimDeg = wrapAim(aimDeg + dx * 0.08)
       world.setAim(aimDeg)
       world.placeTeeCamera()
       return
@@ -300,12 +353,12 @@ export function startGame(): void {
       else resetToTee()
     }
     if (event.code === 'KeyQ') {
-      aimDeg = clamp(aimDeg - 3, -28, 28)
+      aimDeg = wrapAim(aimDeg - 3)
       world.setAim(aimDeg)
       if (mode === 'tee') world.placeTeeCamera()
     }
     if (event.code === 'KeyE') {
-      aimDeg = clamp(aimDeg + 3, -28, 28)
+      aimDeg = wrapAim(aimDeg + 3)
       world.setAim(aimDeg)
       if (mode === 'tee') world.placeTeeCamera()
     }
@@ -329,17 +382,36 @@ export function startGame(): void {
       const fine = keys.has('ShiftLeft') || keys.has('ShiftRight') ? 0.35 : 1
       if (keys.has('KeyA') || keys.has('ArrowLeft')) aimDeg -= 28 * dt * fine
       if (keys.has('KeyD') || keys.has('ArrowRight')) aimDeg += 28 * dt * fine
-      aimDeg = clamp(aimDeg, -28, 28)
+      aimDeg = wrapAim(aimDeg)
       world.setAim(aimDeg)
       world.placeTeeCamera()
       spin += dt * 0.6
-      if (input.active) world.previewPose(input.liveHyzerDeg(), input.liveNoseDeg(), spin)
-      else world.previewPose(0, 0, spin)
+      if (input.active) {
+        world.setThrowPose({
+          phase: input.phase === 'pull' ? 'pull' : 'reach',
+          reach: input.reach,
+          pull: input.pullProgress(),
+          hyzerDeg: input.liveHyzerDeg(),
+          noseDeg: input.liveNoseDeg(),
+          follow: 0,
+        })
+      } else {
+        world.setThrowPose({ phase: 'idle', reach: 0, pull: 0, hyzerDeg: 0, noseDeg: 0, follow: 0 })
+      }
       hud.drawMap(aimDeg, trail, landings)
     }
 
     if (mode === 'flight' && result) {
       flightT += dt
+      followT = Math.min(1, followT + dt * 2.4)
+      world.setThrowPose({
+        phase: 'follow',
+        reach: 1,
+        pull: 1,
+        hyzerDeg: release?.hyzerDeg ?? 0,
+        noseDeg: release?.noseDeg ?? 0,
+        follow: followT,
+      })
       const sample = sampleAt(flightT)
       spin += dt * ((release?.spinRpm ?? 900) / 60) * Math.PI * 2 * 0.15
       world.updateDisc(sample, spin)
@@ -367,6 +439,7 @@ export function startGame(): void {
     if (mode === 'linger') {
       lingerT += dt
       world.updatePin(dt)
+      world.updateCatch(dt)
       if (lingerT > 2.8) {
         if (shotsLeft <= 0) {
           roundOver = true
@@ -377,6 +450,7 @@ export function startGame(): void {
       }
     } else {
       world.updatePin(dt)
+      world.updateCatch(dt)
     }
 
     world.render()
@@ -411,14 +485,36 @@ export function startGame(): void {
       return shot
     },
     setDisc: selectDisc,
+    setMode: setPlayMode,
     setWind: (speedMph: number, fromDeg: number) => {
       wind = { speedMph, fromDeg }
       hud.setWind(wind)
     },
     reset: resetToTee,
-    getState: () => ({ mode, disc: disc.id, wind, aimDeg, result, release, score, shotsLeft, roundOver }),
+    getState: () => ({ mode, playMode, disc: disc.id, wind, aimDeg, result, release, score, shotsLeft, roundOver, caughtLabel }),
   }
   ;(window as unknown as { __range: typeof api }).__range = api
+}
+
+function playCatchSound() {
+  const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext
+  if (!AudioCtx) return
+  const ctx = new AudioCtx()
+  const now = ctx.currentTime
+  for (let i = 0; i < 7; i += 1) {
+    const osc = ctx.createOscillator()
+    const gain = ctx.createGain()
+    osc.type = 'triangle'
+    osc.frequency.value = 420 + i * 70
+    gain.gain.setValueAtTime(0.0001, now + i * 0.03)
+    gain.gain.exponentialRampToValueAtTime(0.08, now + i * 0.03 + 0.01)
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + i * 0.03 + 0.12)
+    osc.connect(gain)
+    gain.connect(ctx.destination)
+    osc.start(now + i * 0.03)
+    osc.stop(now + i * 0.03 + 0.14)
+  }
+  window.setTimeout(() => ctx.close(), 600)
 }
 
 function clamp(value: number, min: number, max: number): number {

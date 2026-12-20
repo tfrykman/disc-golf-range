@@ -45,6 +45,12 @@ export class ThrowInput {
     return this.phase !== 'idle'
   }
 
+  pullProgress(): number {
+    if (this.phase !== 'pull') return 0
+    const span = Math.max(1, this.peakX - this.startX)
+    return clamp((this.peakX - this.lastX) / span, 0, 1)
+  }
+
   begin(x: number, y: number, guideY: number, pointerId: number, now: number, source: ThrowSource = 'touch', barWidth = 0): void {
     this.phase = 'reach'
     this.guideY = guideY

@@ -212,6 +212,14 @@ export function startMaxDistanceFt(disc: Disc): number {
   return 252.875
 }
 
+export function approxDistanceLabel(disc: Disc): string {
+  if (disc.class === 'Putter') return '~150 ft'
+  if (disc.class === 'Midrange') return '~180 ft'
+  if (disc.class === 'Fairway') return '~225 ft'
+  if (disc.speed >= 12) return '~270 ft'
+  return '~255 ft'
+}
+
 export function flightLabel(disc: Disc): string {
   return `${disc.speed} / ${disc.glide} / ${disc.turn} / ${disc.fade}`
 }

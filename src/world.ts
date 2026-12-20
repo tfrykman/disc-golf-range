@@ -1,6 +1,9 @@
 import * as THREE from 'three'
 import type { Disc } from './discs.ts'
 import type { FlightSample } from './physics.ts'
+import { CIRCLE_BASKETS, TARGETS } from './score.ts'
+import { makeChainBasket, makeDistanceLabel, rattleChains } from './baskets.ts'
+import { applyThrowPose, createGolfer, type ThrowPose } from './character.ts'
 
 export const TRACER_RADIUS = 0.055
 export const TRACER_OPACITY = 0.5
@@ -10,6 +13,8 @@ export const TEE_DISC_HEIGHT = 4
 export function viewX(x: number): number {
   return -x
 }
+
+export type PlayMode = 'range' | 'circle'
 
 export type World = {
   renderer: THREE.WebGLRenderer
@@ -21,16 +26,20 @@ export type World = {
   resize: () => void
   setDiscLook: (disc: Disc) => void
   setAim: (aimDeg: number) => void
+  setPlayMode: (mode: PlayMode) => void
   placeTeeCamera: () => void
   cutToFlightCamera: (sample: FlightSample) => void
   followFlight: (sample: FlightSample, dt: number) => void
   updateDisc: (sample: FlightSample, spin: number) => void
   previewPose: (hyzerDeg: number, noseDeg: number, spin: number) => void
+  setThrowPose: (pose: ThrowPose) => void
   setTracer: (points: THREE.Vector3[]) => void
   clearTracer: () => void
   dropPin: (x: number, z: number) => void
   hidePin: () => void
   updatePin: (dt: number) => void
+  celebrateCatch: (label: string) => void
+  updateCatch: (dt: number) => void
   render: () => void
 }
 
@@ -40,38 +49,54 @@ export function createWorld(canvas: HTMLCanvasElement): World {
   renderer.shadowMap.enabled = true
   renderer.shadowMap.type = THREE.PCFSoftShadowMap
   renderer.outputColorSpace = THREE.SRGBColorSpace
+  renderer.toneMapping = THREE.ACESFilmicToneMapping
+  renderer.toneMappingExposure = 1.08
 
   const scene = new THREE.Scene()
-  scene.background = new THREE.Color('#c9d7c4')
-  scene.fog = new THREE.Fog('#c9d7c4', 280, 980)
+  scene.background = new THREE.Color('#6eb6ef')
+  scene.fog = new THREE.Fog('#9fd0f5', 220, 920)
 
-  const camera = new THREE.PerspectiveCamera(58, 1, 0.2, 2400)
+  const camera = new THREE.PerspectiveCamera(52, 1, 0.2, 2400)
 
-  const hemi = new THREE.HemisphereLight('#f4f7ef', '#6f8f4a', 1.15)
+  const hemi = new THREE.HemisphereLight('#eaf6ff', '#6faf4a', 1.05)
   scene.add(hemi)
-  const sun = new THREE.DirectionalLight('#fff4dc', 1.55)
-  sun.position.set(-80, 140, -40)
+  const sun = new THREE.DirectionalLight('#fff1c9', 1.85)
+  sun.position.set(-70, 120, -30)
   sun.castShadow = true
   sun.shadow.mapSize.set(2048, 2048)
-  sun.shadow.camera.near = 10
-  sun.shadow.camera.far = 420
-  sun.shadow.camera.left = -160
-  sun.shadow.camera.right = 160
-  sun.shadow.camera.top = 180
-  sun.shadow.camera.bottom = -80
-  sun.shadow.bias = -0.0008
+  sun.shadow.camera.near = 8
+  sun.shadow.camera.far = 460
+  sun.shadow.camera.left = -180
+  sun.shadow.camera.right = 180
+  sun.shadow.camera.top = 200
+  sun.shadow.camera.bottom = -120
+  sun.shadow.bias = -0.0007
   scene.add(sun)
 
   scene.add(makeSky())
+  scene.add(makeClouds())
   scene.add(makeGround())
   scene.add(makeTeePad())
-  scene.add(makeSigns())
-  scene.add(makeTargets())
-  scene.add(makeTrees())
-  scene.add(makeHills())
-  scene.add(makeNetting())
+  const rangeDecor = new THREE.Group()
+  rangeDecor.add(makeSigns())
+  rangeDecor.add(makeTargets())
+  rangeDecor.add(makeRangeTrees())
+  rangeDecor.add(makeHills())
+  rangeDecor.add(makeNetting())
+  scene.add(rangeDecor)
+
+  const circleDecor = new THREE.Group()
+  circleDecor.visible = false
+  const circleBaskets = makeCircleBaskets()
+  circleDecor.add(circleBaskets)
+  circleDecor.add(makeCircleTrees())
+  scene.add(circleDecor)
+
+  const golfer = createGolfer()
+  scene.add(golfer.group)
 
   const disc = makeDiscMesh()
+  disc.visible = false
   scene.add(disc)
 
   const tracer = new THREE.Mesh(
@@ -87,8 +112,11 @@ export function createWorld(canvas: HTMLCanvasElement): World {
   scene.add(pin)
 
   let aimDeg = 0
+  let playMode: PlayMode = 'range'
   let pinAge = 0
   let pinTarget = new THREE.Vector3()
+  let catchAge = 0
+  let catchLabel = ''
   const flightPos = new THREE.Vector3()
   const flightLook = new THREE.Vector3()
 
@@ -105,29 +133,42 @@ export function createWorld(canvas: HTMLCanvasElement): World {
     const rim = disc.getObjectByName('rim') as THREE.Mesh
     ;(plate.material as THREE.MeshLambertMaterial).color.set(next.color)
     ;(rim.material as THREE.MeshLambertMaterial).color.set(next.rim)
+    golfer.setDiscLook(next)
   }
 
   const setAim = (next: number) => {
     aimDeg = next
+    golfer.group.rotation.y = aimRad()
+  }
+
+  const setPlayMode = (mode: PlayMode) => {
+    playMode = mode
+    rangeDecor.visible = mode === 'range'
+    circleDecor.visible = mode === 'circle'
   }
 
   const aimRad = () => (aimDeg * Math.PI) / 180
 
   const placeTeeCamera = () => {
     const rad = aimRad()
-    const back = 16
-    camera.position.set(viewX(-Math.sin(rad) * back), 5.4, -Math.cos(rad) * back)
-    camera.lookAt(viewX(Math.sin(rad) * 70), 6.5, Math.cos(rad) * 70)
+    const back = playMode === 'circle' ? 9.2 : 8.6
+    const height = 4.7
+    camera.position.set(
+      viewX(-Math.sin(rad) * back),
+      height,
+      -Math.cos(rad) * back,
+    )
+    camera.lookAt(viewX(Math.sin(rad) * 28), 2.6, Math.cos(rad) * 28)
   }
 
   const cutToFlightCamera = (sample: FlightSample) => {
-    camera.position.set(viewX(sample.x + 3.2), Math.max(9, sample.y + 8), sample.z - 18)
-    camera.lookAt(viewX(sample.x), sample.y + 0.6, sample.z + 16)
+    camera.position.set(viewX(sample.x + 3.4), Math.max(8.5, sample.y + 7.2), sample.z - 16)
+    camera.lookAt(viewX(sample.x), sample.y + 0.6, sample.z + 14)
   }
 
   const followFlight = (sample: FlightSample, dt: number) => {
-    flightPos.set(viewX(sample.x + 2.6), Math.max(8.5, sample.y + 7.5), sample.z - 18)
-    flightLook.set(viewX(sample.x), sample.y + 0.4, sample.z + 18)
+    flightPos.set(viewX(sample.x + 2.8), Math.max(8, sample.y + 6.8), sample.z - 16)
+    flightLook.set(viewX(sample.x), sample.y + 0.4, sample.z + 16)
     const k = 1 - Math.exp(-dt * 5.2)
     camera.position.lerp(flightPos, k)
     camera.lookAt(flightLook)
@@ -140,10 +181,21 @@ export function createWorld(canvas: HTMLCanvasElement): World {
     applyDiscOrientation(disc, sample.bank, sample.nose, heading, spin)
   }
 
-  const previewPose = (hyzerDeg: number, noseDeg: number, spin: number) => {
-    disc.visible = true
-    disc.position.set(viewX(0.6), TEE_DISC_HEIGHT, 1.4)
-    applyDiscOrientation(disc, hyzerDeg, noseDeg, aimRad(), spin)
+  const previewPose = (hyzerDeg: number, noseDeg: number, _spin: number) => {
+    disc.visible = false
+    applyThrowPose(golfer.joints, {
+      phase: 'idle',
+      reach: 0,
+      pull: 0,
+      hyzerDeg,
+      noseDeg,
+      follow: 0,
+    })
+  }
+
+  const setThrowPose = (pose: ThrowPose) => {
+    disc.visible = false
+    applyThrowPose(golfer.joints, pose)
   }
 
   const setTracer = (points: THREE.Vector3[]) => {
@@ -180,8 +232,32 @@ export function createWorld(canvas: HTMLCanvasElement): World {
     pin.rotation.y += dt * 0.4
   }
 
+  const celebrateCatch = (label: string) => {
+    catchAge = 0.001
+    catchLabel = label
+  }
+
+  const updateCatch = (dt: number) => {
+    if (catchAge <= 0) return
+    catchAge += dt
+    const baskets = playMode === 'circle' ? circleBaskets : rangeDecor
+    baskets.traverse((object) => {
+      if (object.name === 'basket' && object.userData.label === catchLabel) {
+        rattleChains(object, catchAge)
+      }
+    })
+    if (catchAge > 1.2) {
+      catchAge = 0
+      baskets.traverse((object) => {
+        if (object.name === 'chains') {
+          object.rotation.set(0, 0, 0)
+        }
+      })
+    }
+  }
+
   placeTeeCamera()
-  disc.position.set(viewX(0.6), TEE_DISC_HEIGHT, 1.4)
+  golfer.group.position.set(0, 0, 0)
   disc.scale.setScalar(2.7)
   resize()
 
@@ -195,16 +271,20 @@ export function createWorld(canvas: HTMLCanvasElement): World {
     resize,
     setDiscLook,
     setAim,
+    setPlayMode,
     placeTeeCamera,
     cutToFlightCamera,
     followFlight,
     updateDisc,
     previewPose,
+    setThrowPose,
     setTracer,
     clearTracer,
     dropPin,
     hidePin,
     updatePin,
+    celebrateCatch,
+    updateCatch,
     render: () => renderer.render(scene, camera),
   }
 }
@@ -215,9 +295,9 @@ function makeSky(): THREE.Mesh {
     side: THREE.BackSide,
     depthWrite: false,
     uniforms: {
-      top: { value: new THREE.Color('#8fb7d8') },
-      mid: { value: new THREE.Color('#d5e2d4') },
-      bot: { value: new THREE.Color('#e7efe0') },
+      top: { value: new THREE.Color('#3f97e6') },
+      mid: { value: new THREE.Color('#7ec4f4') },
+      bot: { value: new THREE.Color('#d7eefc') },
     },
     vertexShader: `
       varying vec3 vPos;
@@ -233,8 +313,8 @@ function makeSky(): THREE.Mesh {
       uniform vec3 bot;
       void main() {
         float h = clamp(normalize(vPos).y, -0.1, 1.0);
-        vec3 col = mix(bot, mid, smoothstep(-0.05, 0.18, h));
-        col = mix(col, top, smoothstep(0.16, 0.72, h));
+        vec3 col = mix(bot, mid, smoothstep(-0.05, 0.22, h));
+        col = mix(col, top, smoothstep(0.18, 0.78, h));
         gl_FragColor = vec4(col, 1.0);
       }
     `,
@@ -242,37 +322,55 @@ function makeSky(): THREE.Mesh {
   return new THREE.Mesh(geo, mat)
 }
 
+function makeClouds(): THREE.Group {
+  const group = new THREE.Group()
+  const mat = new THREE.MeshBasicMaterial({ color: '#ffffff' })
+  const spots: Array<[number, number, number, number]> = [
+    [-80, 70, -40, 10],
+    [40, 82, 30, 12],
+    [-20, 76, 140, 14],
+    [110, 68, 220, 11],
+    [-140, 74, 300, 13],
+    [60, 88, 420, 15],
+    [-50, 72, -120, 9],
+    [150, 80, 80, 10],
+  ]
+  for (const [x, y, z, s] of spots) {
+    const cloud = new THREE.Group()
+    for (const [ox, oy, oz, r] of [[0, 0, 0, 1], [0.8, 0.1, 0.2, 0.75], [-0.7, 0.05, -0.1, 0.7], [0.2, 0.35, 0, 0.6]] as Array<[number, number, number, number]>) {
+      const puff = new THREE.Mesh(new THREE.SphereGeometry(s * r, 10, 8), mat)
+      puff.position.set(ox * s, oy * s, oz * s)
+      puff.scale.y = 0.62
+      cloud.add(puff)
+    }
+    cloud.position.set(x, y, z)
+    group.add(cloud)
+  }
+  return group
+}
+
 function makeGround(): THREE.Mesh {
   const canvas = document.createElement('canvas')
   canvas.width = 512
   canvas.height = 512
   const ctx = canvas.getContext('2d')!
-  ctx.fillStyle = '#6fbf45'
-  ctx.fillRect(0, 0, 512, 512)
   for (let i = 0; i < 16; i += 1) {
-    ctx.fillStyle = i % 2 === 0 ? '#78c84c' : '#67b640'
-    ctx.fillRect(0, i * 32, 512, 32)
-  }
-  ctx.strokeStyle = 'rgba(255,255,255,0.16)'
-  ctx.lineWidth = 2
-  for (let r = 40; r < 250; r += 40) {
-    ctx.beginPath()
-    ctx.arc(256, 500, r, Math.PI, 0)
-    ctx.stroke()
+    ctx.fillStyle = i % 2 === 0 ? '#7dcc4a' : '#68b83c'
+    ctx.fillRect(i * 32, 0, 32, 512)
   }
   const texture = new THREE.CanvasTexture(canvas)
   texture.wrapS = THREE.RepeatWrapping
   texture.wrapT = THREE.RepeatWrapping
-  texture.repeat.set(8, 18)
+  texture.repeat.set(10, 22)
   texture.colorSpace = THREE.SRGBColorSpace
   texture.anisotropy = 4
 
   const ground = new THREE.Mesh(
-    new THREE.PlaneGeometry(520, 980),
+    new THREE.PlaneGeometry(640, 1100),
     new THREE.MeshLambertMaterial({ map: texture }),
   )
   ground.rotation.x = -Math.PI / 2
-  ground.position.set(0, 0, 360)
+  ground.position.set(0, 0, 280)
   ground.receiveShadow = true
   return ground
 }
@@ -285,22 +383,15 @@ function makeTeePad(): THREE.Group {
   )
   pad.position.set(0, 0.09, 0)
   pad.receiveShadow = true
+  pad.castShadow = true
   group.add(pad)
-
-  const ring = new THREE.Mesh(
-    new THREE.RingGeometry(2.1, 2.35, 32),
-    new THREE.MeshBasicMaterial({ color: '#f4f1e6', side: THREE.DoubleSide }),
-  )
-  ring.rotation.x = -Math.PI / 2
-  ring.position.set(0, 0.2, 1.2)
-  group.add(ring)
   return group
 }
 
 function makeSigns(): THREE.Group {
   const group = new THREE.Group()
-  for (const dist of [100, 200, 300, 400, 500]) {
-    group.add(makeSign(dist, dist % 200 === 0 ? -28 : 28))
+  for (const dist of [100, 150, 200, 250]) {
+    group.add(makeSign(dist, dist % 100 === 0 ? -28 : 28))
   }
   return group
 }
@@ -342,15 +433,29 @@ function makeSign(dist: number, x: number): THREE.Group {
 
 function makeTargets(): THREE.Group {
   const group = new THREE.Group()
-  const spots: Array<[number, number, string]> = [
-    [0, 160, '#f0c14a'],
-    [-14, 240, '#7dce6a'],
-    [12, 320, '#4da3ff'],
-    [-8, 400, '#ff6a4a'],
-  ]
-  for (const [x, z, color] of spots) {
-    group.add(makeTargetRing(x, z, color))
-    group.add(makeBasket(x, z))
+  const colors = ['#f0c14a', '#7dce6a', '#4da3ff', '#ff6a4a']
+  TARGETS.forEach((target, index) => {
+    group.add(makeTargetRing(viewX(target.x), target.z, colors[index]))
+    const basket = makeChainBasket()
+    basket.userData.label = target.label
+    basket.position.set(viewX(target.x), 0, target.z)
+    basket.add(makeDistanceLabel(`${target.label} ft`))
+    group.add(basket)
+  })
+  return group
+}
+
+function makeCircleBaskets(): THREE.Group {
+  const group = new THREE.Group()
+  for (const basketSpot of CIRCLE_BASKETS) {
+    const basket = makeChainBasket()
+    basket.userData.label = basketSpot.label
+    basket.position.set(viewX(basketSpot.x), 0, basketSpot.z)
+    const label = makeDistanceLabel(basketSpot.label)
+    label.scale.set(2.8, 1.05, 1)
+    label.position.y = 6.2
+    basket.add(label)
+    group.add(basket)
   }
   return group
 }
@@ -376,71 +481,77 @@ function makeTargetRing(x: number, z: number, color: string): THREE.Group {
   return group
 }
 
-function makeBasket(x: number, z: number): THREE.Group {
+function makeRangeTrees(): THREE.Group {
   const group = new THREE.Group()
-  const pole = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.12, 0.12, 4.4, 8),
-    new THREE.MeshLambertMaterial({ color: '#d8d2c6' }),
-  )
-  pole.position.y = 2.2
-  const basket = new THREE.Mesh(
-    new THREE.CylinderGeometry(1.15, 0.95, 0.7, 12),
-    new THREE.MeshLambertMaterial({ color: '#cfc6b4' }),
-  )
-  basket.position.y = 2.5
-  const band = new THREE.Mesh(
-    new THREE.TorusGeometry(1.15, 0.06, 6, 16),
-    new THREE.MeshLambertMaterial({ color: '#f0c14a' }),
-  )
-  band.rotation.x = Math.PI / 2
-  band.position.y = 2.85
-  group.add(pole, basket, band)
-  group.position.set(x, 0, z)
-  return group
-}
-
-function makeTrees(): THREE.Group {
-  const group = new THREE.Group()
-  const pineTrunk = new THREE.MeshLambertMaterial({ color: '#6a4630' })
-  const pineLeaf = new THREE.MeshLambertMaterial({ color: '#2f7a3a' })
-  const pineLeafDark = new THREE.MeshLambertMaterial({ color: '#246433' })
-  const oakLeaf = new THREE.MeshLambertMaterial({ color: '#4f9a3c' })
-
-  for (let i = 0; i < 46; i += 1) {
+  const mats = treeMats()
+  for (let i = 0; i < 52; i += 1) {
     const side = i % 2 === 0 ? -1 : 1
-    const z = 30 + (i * 17) % 620
-    const x = side * (48 + (i * 13) % 36)
-    group.add(i % 3 === 0 ? makeOak(x, z, oakLeaf, pineTrunk) : makePine(x, z, i % 2 === 0 ? pineLeaf : pineLeafDark, pineTrunk))
+    const z = 24 + (i * 17) % 520
+    const x = side * (46 + (i * 13) % 38)
+    group.add(i % 3 === 0 ? makeOak(x, z, mats) : makePine(x, z, mats, i % 2 === 0))
   }
   return group
 }
 
-function makePine(x: number, z: number, leaf: THREE.Material, trunkMat: THREE.Material): THREE.Group {
+function makeCircleTrees(): THREE.Group {
   const group = new THREE.Group()
-  const h = 10 + ((x * 7 + z) % 8)
-  const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.5, h * 0.35, 6), trunkMat)
+  const mats = treeMats()
+  for (let i = 0; i < 28; i += 1) {
+    const angle = (i / 28) * Math.PI * 2
+    const radius = 128 + (i % 3) * 8
+    const x = Math.cos(angle) * radius
+    const z = Math.sin(angle) * radius
+    group.add(i % 2 === 0 ? makePine(x, z, mats, i % 4 === 0) : makeOak(x, z, mats))
+  }
+  return group
+}
+
+function treeMats() {
+  return {
+    trunk: new THREE.MeshLambertMaterial({ color: '#6a4630' }),
+    pine: new THREE.MeshLambertMaterial({ color: '#2f8a3c' }),
+    pineDark: new THREE.MeshLambertMaterial({ color: '#1f6a30' }),
+    oak: new THREE.MeshLambertMaterial({ color: '#4eae3c' }),
+    oakLite: new THREE.MeshLambertMaterial({ color: '#67c24a' }),
+  }
+}
+
+function makePine(x: number, z: number, mats: ReturnType<typeof treeMats>, dark: boolean): THREE.Group {
+  const group = new THREE.Group()
+  const h = 12 + ((Math.abs(x) * 7 + z) % 8)
+  const leaf = dark ? mats.pineDark : mats.pine
+  const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.38, 0.55, h * 0.32, 6), mats.trunk)
   trunk.position.y = h * 0.16
   trunk.castShadow = true
-  for (let i = 0; i < 3; i += 1) {
-    const cone = new THREE.Mesh(new THREE.ConeGeometry(3.4 - i * 0.7, h * 0.38, 7), leaf)
-    cone.position.y = h * 0.32 + i * h * 0.2
+  group.add(trunk)
+  for (let i = 0; i < 4; i += 1) {
+    const cone = new THREE.Mesh(new THREE.ConeGeometry(3.8 - i * 0.7, h * 0.32, 8), leaf)
+    cone.position.y = h * 0.28 + i * h * 0.16
     cone.castShadow = true
     group.add(cone)
   }
-  group.add(trunk)
   group.position.set(x, 0, z)
   return group
 }
 
-function makeOak(x: number, z: number, leaf: THREE.Material, trunkMat: THREE.Material): THREE.Group {
+function makeOak(x: number, z: number, mats: ReturnType<typeof treeMats>): THREE.Group {
   const group = new THREE.Group()
-  const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.4, 0.6, 4.2, 6), trunkMat)
-  trunk.position.y = 2.1
+  const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.62, 4.6, 6), mats.trunk)
+  trunk.position.y = 2.3
   trunk.castShadow = true
-  const crown = new THREE.Mesh(new THREE.IcosahedronGeometry(3.6, 0), leaf)
-  crown.position.y = 6.2
-  crown.castShadow = true
-  group.add(trunk, crown)
+  group.add(trunk)
+  const puffs: Array<[number, number, number, number, THREE.Material]> = [
+    [0, 6.4, 0, 3.5, mats.oak],
+    [1.6, 6.1, 0.4, 2.4, mats.oakLite],
+    [-1.5, 6.0, -0.3, 2.3, mats.oak],
+    [0.2, 7.6, 0.2, 2.2, mats.oakLite],
+  ]
+  for (const [ox, oy, oz, r, mat] of puffs) {
+    const crown = new THREE.Mesh(new THREE.SphereGeometry(r, 10, 8), mat)
+    crown.position.set(ox, oy, oz)
+    crown.castShadow = true
+    group.add(crown)
+  }
   group.position.set(x, 0, z)
   return group
 }
@@ -450,16 +561,16 @@ function makeNetting(): THREE.Group {
   const mat = new THREE.MeshBasicMaterial({
     color: '#d5ddd4',
     transparent: true,
-    opacity: 0.22,
+    opacity: 0.18,
     side: THREE.DoubleSide,
     depthWrite: false,
   })
   for (const x of [-62, 62]) {
-    const net = new THREE.Mesh(new THREE.PlaneGeometry(760, 28), mat)
-    net.position.set(x, 14, 340)
+    const net = new THREE.Mesh(new THREE.PlaneGeometry(620, 28), mat)
+    net.position.set(x, 14, 250)
     net.rotation.y = Math.PI / 2
     group.add(net)
-    for (let z = 20; z < 680; z += 40) {
+    for (let z = 20; z < 520; z += 40) {
       const pole = new THREE.Mesh(
         new THREE.CylinderGeometry(0.18, 0.18, 28, 6),
         new THREE.MeshLambertMaterial({ color: '#cfd6cc' }),
@@ -481,8 +592,6 @@ function makeHills(): THREE.Group {
     [-150, 420, 90, 36, far],
     [160, 500, 100, 40, far],
     [0, 760, 180, 48, far],
-    [-90, 680, 80, 30, far],
-    [110, 700, 90, 34, far],
   ]
   for (const [x, z, r, h, material] of specs) {
     const hill = new THREE.Mesh(new THREE.SphereGeometry(r, 10, 8), material)
@@ -503,9 +612,7 @@ export function applyDiscOrientation(
 ): void {
   disc.rotation.set(0, 0, 0)
   disc.rotateY(heading)
-  // Positive bank is hyzer: right/away (+X) edge drops.
   disc.rotateZ((-bank * Math.PI) / 180)
-  // Positive nose is nose-up: front/downrange (+Z) edge rises.
   disc.rotateX((-nose * Math.PI) / 180)
   disc.rotateY(spin)
 }

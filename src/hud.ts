@@ -1,5 +1,5 @@
-import { DISCS, flightLabel, type Disc } from './discs.ts'
-import { TARGETS } from './score.ts'
+import { DISCS, approxDistanceLabel, flightLabel, type Disc } from './discs.ts'
+import { CIRCLE_BASKETS, TARGETS } from './score.ts'
 import { windLabel, type FlightResult, type Wind } from './physics.ts'
 import type { ThrowResult } from './throwInput.ts'
 import { hyzerLabel, noseLabel } from './throwInput.ts'
@@ -12,6 +12,8 @@ export type HudShot = {
   result?: FlightResult
   release?: ThrowResult
 }
+
+export type PlayMode = 'range' | 'circle'
 
 export type Hud = {
   root: HTMLElement
@@ -29,6 +31,9 @@ export type Hud = {
   inThrowBox: (y: number) => boolean
   setFlight: (shot: HudShot) => void
   setRound: (score: number, shotsLeft: number) => void
+  setPlayMode: (mode: PlayMode) => void
+  setLastShot: (text: string) => void
+  showCallout: (text: string | null) => void
   showRoundOver: (score: number | null) => void
   onPlayAgain: (fn: () => void) => void
   setTelemetry: (result: FlightResult, release: ThrowResult) => void
@@ -40,35 +45,19 @@ export type Hud = {
   onDisc: (fn: (id: string) => void) => void
   onWind: (fn: (action: string) => void) => void
   onAim: (fn: (dir: number) => void) => void
+  onMode: (fn: (mode: PlayMode) => void) => void
   onReset: (fn: () => void) => void
 }
 
 export function createHud(root: HTMLElement): Hud {
   root.innerHTML = `
-    <div class="top-left">
-      <button class="card disc-card" id="disc-card" type="button">
-        <div class="brand" id="disc-brand"></div>
-        <h1 id="disc-mold"></h1>
-        <div class="disc-meta"><span class="swatch" id="disc-swatch"></span><span id="disc-class"></span><span id="disc-weight"></span></div>
-        <div class="flight" id="disc-flight"></div>
-      </button>
-      <div class="card wind-pill"><span class="wind-arrow" id="wind-arrow">↑</span><span id="wind-label">Calm</span></div>
-      <div class="wind-controls">
-        <button type="button" data-wind="calm">Calm</button>
-        <button type="button" data-wind="random">Random</button>
-        <button type="button" data-wind="slower">−</button>
-        <button type="button" data-wind="faster">+</button>
-        <button type="button" data-wind="left">Dir L</button>
-        <button type="button" data-wind="right">Dir R</button>
-      </div>
-      <div class="card minimap-wrap"><canvas id="minimap" width="102" height="210"></canvas></div>
-    </div>
-    <div class="card score-card">
+    <div class="score-pill">
       <div class="label">SCORE</div>
-      <div class="value" id="score-value">0</div>
+      <div class="score-row"><span class="value" id="score-value">0</span><span class="shots" id="shot-dots"></span></div>
       <div class="sub" id="shots-left">5 shots left</div>
     </div>
-    <div class="card telemetry">
+    <div class="callout" id="callout"></div>
+    <div class="card telemetry" id="telemetry">
       <h2 id="shape">READY</h2>
       <div class="grid" id="stats"></div>
     </div>
@@ -77,15 +66,41 @@ export function createHud(root: HTMLElement): Hud {
       <p id="round-score">0 points</p>
       <button type="button" id="play-again">Play again</button>
     </div>
-    <div class="hints">Touch or click anywhere, pull back to the right, then return left to throw. Two fingers aim. Q/E aim · R reset</div>
-    <div class="mobile-bar">
+    <div class="thumb-bar">
+      <button class="disc-pill" id="disc-card" type="button">
+        <span class="swatch" id="disc-swatch"></span>
+        <span class="disc-copy">
+          <strong id="disc-mold"></strong>
+          <span id="disc-class"></span>
+          <span id="disc-distance"></span>
+        </span>
+        <span class="chevron">▴</span>
+      </button>
+      <div class="mode-toggle">
+        <button type="button" data-mode="range" class="active">Range</button>
+        <button type="button" data-mode="circle">Circle</button>
+      </div>
+      <div class="wind-chip" id="wind-chip"><span class="wind-arrow" id="wind-arrow">·</span><span id="wind-label">Calm</span></div>
+      <div class="wind-controls">
+        <button type="button" data-wind="calm">Calm</button>
+        <button type="button" data-wind="random">Random</button>
+        <button type="button" data-wind="slower">−</button>
+        <button type="button" data-wind="faster">+</button>
+        <button type="button" data-wind="left">Dir L</button>
+        <button type="button" data-wind="right">Dir R</button>
+      </div>
       <button type="button" data-aim="-1">Aim L</button>
       <button type="button" data-aim="1">Aim R</button>
+      <button type="button" id="map-btn" aria-label="Map">Map</button>
+      <button type="button" id="stats-btn">Stats</button>
       <button type="button" id="reset-btn">Reset</button>
+      <div class="last-shot" id="last-shot">Throw to score</div>
     </div>
+    <div class="card minimap-wrap" id="minimap-wrap"><canvas id="minimap" width="102" height="210"></canvas></div>
+    <div class="hints">Touch or click anywhere, pull back to the right, then return left to throw. Two fingers aim. Q/E aim · R reset</div>
     <div class="card help" id="help">
       <h2>Throw the line</h2>
-      <p>RHBH: touch or click anywhere, pull back to the right end of the bar, then return to the left end to throw. On phones, aim with two fingers. Five shots, closest target scores.</p>
+      <p>RHBH: touch or click anywhere, pull back to the right, then return left to throw. On phones, aim with two fingers. Range is five shots. Circle mode has baskets from 10 ft to 100 ft.</p>
       <ul>
         <li>Reach back above your starting height for hyzer, below it for anhyzer.</li>
         <li>Finish the downswing above your starting height for nose up, below it for nose down.</li>
@@ -112,9 +127,11 @@ export function createHud(root: HTMLElement): Hud {
   const map = root.querySelector<HTMLCanvasElement>('#minimap')!
   const mapCtx = map.getContext('2d')!
   let selectedId = DISCS[0].id
+  let playMode: PlayMode = 'range'
   let discHandler: (id: string) => void = () => {}
   let windHandler: (action: string) => void = () => {}
   let aimHandler: (dir: number) => void = () => {}
+  let modeHandler: (mode: PlayMode) => void = () => {}
   let resetHandler: () => void = () => {}
   let playAgainHandler: () => void = () => {}
 
@@ -124,6 +141,7 @@ export function createHud(root: HTMLElement): Hud {
       <strong>${disc.mold}</strong>
       <span>${disc.brand}</span><br />
       <span>${flightLabel(disc)} · ${disc.weight}g</span>
+      <span class="bag-distance">${approxDistanceLabel(disc)}</span>
     </button>
   `).join('')
 
@@ -148,19 +166,26 @@ export function createHud(root: HTMLElement): Hud {
       aimHandler(Number(button.dataset.aim))
     })
   })
+  root.querySelectorAll<HTMLButtonElement>('[data-mode]').forEach((button) => {
+    button.addEventListener('click', () => modeHandler((button.dataset.mode as PlayMode) ?? 'range'))
+  })
   root.querySelector('#reset-btn')!.addEventListener('click', () => resetHandler())
   root.querySelector('#play-again')!.addEventListener('click', () => playAgainHandler())
   root.querySelector('#help-close')!.addEventListener('click', () => {
     root.querySelector('#help')!.remove()
   })
+  root.querySelector('#stats-btn')!.addEventListener('click', () => {
+    root.querySelector('#telemetry')!.classList.toggle('open')
+  })
+  root.querySelector('#map-btn')!.addEventListener('click', () => {
+    root.querySelector('#minimap-wrap')!.classList.toggle('open')
+  })
 
   const setDisc = (disc: Disc) => {
     selectedId = disc.id
-    root.querySelector('#disc-brand')!.textContent = disc.brand
     root.querySelector('#disc-mold')!.textContent = disc.mold
-    root.querySelector('#disc-class')!.textContent = disc.class
-    root.querySelector('#disc-weight')!.textContent = `${disc.weight}g`
-    root.querySelector('#disc-flight')!.textContent = flightLabel(disc)
+    root.querySelector('#disc-class')!.textContent = `${disc.class} · ${flightLabel(disc)}`
+    root.querySelector('#disc-distance')!.textContent = approxDistanceLabel(disc)
     ;(root.querySelector('#disc-swatch') as HTMLElement).style.background = disc.color
     root.querySelectorAll('.bag-item').forEach((item) => {
       item.classList.toggle('active', (item as HTMLElement).dataset.disc === selectedId)
@@ -170,15 +195,19 @@ export function createHud(root: HTMLElement): Hud {
   const setWind = (wind: Wind) => {
     root.querySelector('#wind-label')!.textContent = windLabel(wind)
     const arrow = root.querySelector('#wind-arrow') as HTMLElement
-    // Arrow points where the wind is going, relative to the tee looking downrange.
     const going = (wind.fromDeg + 180) % 360
     arrow.style.transform = `rotate(${going}deg)`
     arrow.textContent = wind.speedMph < 0.4 ? '·' : '↑'
   }
 
-  const setPower = (_reach: number, _pulling: boolean, _taps: number) => {}
-
-  const setFlight = (_shot: HudShot) => {}
+  const setRound = (score: number, shotsLeft: number) => {
+    root.querySelector('#score-value')!.textContent = String(score)
+    root.querySelector('#shots-left')!.textContent = `${shotsLeft} shot${shotsLeft === 1 ? '' : 's'} left`
+    const used = 5 - shotsLeft
+    root.querySelector('#shot-dots')!.innerHTML = Array.from({ length: 5 }, (_, index) => (
+      `<i class="${index < used ? 'used' : ''}"></i>`
+    )).join('')
+  }
 
   const setTelemetry = (result: FlightResult, release: ThrowResult) => {
     root.querySelector('#shape')!.textContent = result.shape
@@ -205,28 +234,15 @@ export function createHud(root: HTMLElement): Hud {
     mapCtx.clearRect(0, 0, w, h)
     mapCtx.fillStyle = '#6fbf45'
     mapCtx.fillRect(0, 0, w, h)
-    mapCtx.fillStyle = '#5eaa3a'
-    mapCtx.fillRect(0, 0, 16, h)
-    mapCtx.fillRect(w - 16, 0, 16, h)
 
+    const rangeScale = playMode === 'circle' ? 120 : 320
     const toMap = (x: number, z: number) => ({
-      x: w / 2 + (x / 90) * (w / 2 - 8),
-      y: h - 12 - (z / 540) * (h - 24),
+      x: w / 2 + (x / rangeScale) * (w / 2 - 8),
+      y: playMode === 'circle' ? h / 2 - (z / rangeScale) * (h / 2 - 10) : h - 12 - (z / rangeScale) * (h - 24),
     })
 
-    mapCtx.strokeStyle = 'rgba(255,255,255,0.55)'
-    mapCtx.fillStyle = '#f4efe2'
-    mapCtx.font = '10px sans-serif'
-    for (const mark of [150, 250, 350, 450]) {
-      const p = toMap(0, mark)
-      mapCtx.beginPath()
-      mapCtx.moveTo(10, p.y)
-      mapCtx.lineTo(w - 10, p.y)
-      mapCtx.stroke()
-      mapCtx.fillText(String(mark), 12, p.y - 2)
-    }
-
-    for (const target of TARGETS) {
+    const marks = playMode === 'circle' ? CIRCLE_BASKETS : TARGETS
+    for (const target of marks) {
       const p = toMap(target.x, target.z)
       mapCtx.strokeStyle = '#fff4c8'
       mapCtx.beginPath()
@@ -235,7 +251,7 @@ export function createHud(root: HTMLElement): Hud {
     }
 
     const aim = (aimDeg * Math.PI) / 180
-    const end = toMap(Math.sin(aim) * 80, Math.cos(aim) * 500)
+    const end = toMap(Math.sin(aim) * 80, Math.cos(aim) * (playMode === 'circle' ? 100 : 280))
     const tee = toMap(0, 0)
     mapCtx.strokeStyle = 'rgba(255,255,255,0.9)'
     mapCtx.beginPath()
@@ -280,18 +296,15 @@ export function createHud(root: HTMLElement): Hud {
     `
   }
 
-  const hideTrace = () => {
-    trace.innerHTML = ''
-  }
-
   setTelemetryPlaceholder(root)
+  setRound(0, 5)
 
   return {
     root,
     setDisc,
     setWind,
     setAim: () => {},
-    setPower,
+    setPower: () => {},
     setGuideVisible: (visible) => {
       guide.classList.toggle('hidden', !visible)
       if (!visible) {
@@ -328,19 +341,31 @@ export function createHud(root: HTMLElement): Hud {
       return Math.hypot(x - cx, y - cy) <= Math.max(26, box.width)
     },
     inThrowBox: (y) => Math.abs(y - window.innerHeight * 0.62) <= 42,
-    setFlight,
+    setFlight: () => {},
     setTelemetry,
     drawMap,
     showTrace,
-    hideTrace,
+    hideTrace: () => { trace.innerHTML = '' },
     openBag: (open) => root.querySelector('#bag')!.classList.toggle('open', open),
     hideHelp: () => root.querySelector('#help')?.remove(),
     onDisc: (fn) => { discHandler = fn },
     onWind: (fn) => { windHandler = fn },
     onAim: (fn) => { aimHandler = fn },
-    setRound: (score, shotsLeft) => {
-      root.querySelector('#score-value')!.textContent = String(score)
-      root.querySelector('#shots-left')!.textContent = `${shotsLeft} shot${shotsLeft === 1 ? '' : 's'} left`
+    onMode: (fn) => { modeHandler = fn },
+    setRound,
+    setPlayMode: (mode) => {
+      playMode = mode
+      root.querySelectorAll<HTMLButtonElement>('[data-mode]').forEach((button) => {
+        button.classList.toggle('active', button.dataset.mode === mode)
+      })
+    },
+    setLastShot: (text) => {
+      root.querySelector('#last-shot')!.textContent = text
+    },
+    showCallout: (text) => {
+      const node = root.querySelector('#callout')!
+      node.textContent = text ?? ''
+      node.classList.toggle('open', Boolean(text))
     },
     showRoundOver: (score) => {
       const panel = root.querySelector('#round-over')!
